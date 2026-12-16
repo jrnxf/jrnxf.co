@@ -24,7 +24,6 @@
     "@cloudflare/vite-plugin": "^1",
     "@cloudflare/workers-types": "^4.20260410.1",
     "@fontsource/geist-mono": "^5.2.7",
-    "@fontsource/geist-sans": "^5.2.5",
     "@tailwindcss/vite": "^4.2.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

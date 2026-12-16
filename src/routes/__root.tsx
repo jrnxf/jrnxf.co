@@ -3,10 +3,7 @@ import type { ReactNode } from "react";
 import { Outlet, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import appCss from "@/index.css?url";
 import { JSON_LD, SITE } from "@/seo";
-import geistMono400 from "@fontsource/geist-mono/latin-400.css?url";
-import geistMono700 from "@fontsource/geist-mono/latin-700.css?url";
-import geistMono400Woff2 from "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2?url";
-import geistMono700Woff2 from "@fontsource/geist-mono/files/geist-mono-latin-700-normal.woff2?url";
+import { FONT_FACES, FONT_FILES } from "@/fonts";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -40,24 +37,16 @@ export const Route = createRootRoute({
       { name: "twitter:image:alt", content: SITE.image.alt },
     ],
     scripts: [{ type: "application/ld+json", children: JSON.stringify(JSON_LD) }],
+    styles: [{ children: FONT_FACES }],
     links: [
+      ...FONT_FILES.map((href) => ({
+        rel: "preload",
+        href,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous" as const,
+      })),
       { rel: "stylesheet", href: appCss },
-      { rel: "stylesheet", href: geistMono400 },
-      { rel: "stylesheet", href: geistMono700 },
-      {
-        rel: "preload",
-        href: geistMono400Woff2,
-        as: "font",
-        type: "font/woff2",
-        crossOrigin: "anonymous",
-      },
-      {
-        rel: "preload",
-        href: geistMono700Woff2,
-        as: "font",
-        type: "font/woff2",
-        crossOrigin: "anonymous",
-      },
       { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "canonical", href: `${SITE.url}/` },

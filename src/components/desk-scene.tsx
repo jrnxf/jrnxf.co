@@ -424,7 +424,7 @@ export function DeskScene() {
   return (
     <section
       aria-label="Colby at a desk, in voxels"
-      className="relative z-10 h-dvh overflow-hidden bg-[#ebe6de] font-['Geist',system-ui,sans-serif] text-[#2a2622]"
+      className="relative z-10 h-dvh overflow-hidden bg-[#ebe6de] text-[#2a2622]"
     >
       {hiddenVideo}
       <div
