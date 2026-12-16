@@ -1,0 +1,18 @@
+# jrnxf.co
+
+> The personal site of Colby Thomas, who goes by jrnxf online. He makes fast tools for the terminal and the Mac, and lives in Vila Chã, Portugal. The homepage is a voxel scene of him at his desk, with his projects one click away.
+
+## Projects
+
+- [thokr](https://github.com/jrnxf/thokr): A sleek typing test for the terminal, with visualized results and a log of how you did over time. Try it at https://thokr.jrnxf.co
+- [gh-eco](https://github.com/jrnxf/gh-eco): A GitHub CLI extension for exploring the ecosystem: look anyone up and browse their profile, contributions and repositories in the terminal.
+- [fsrx](https://github.com/jrnxf/fsrx): Flow state reading in the terminal: pipe in any text and the start of each word is bolded so your eyes glide. Try it at https://fsrx.jrnxf.co
+- [drip](https://github.com/jrnxf/drip): One command shows a brief native card from your Mac's notch when a build or a coding agent finishes, then gets out of the way. More at https://drip.jrnxf.co
+- [une.haus](https://github.com/jrnxf/une.haus): A home for unicyclists: a trick encyclopedia, games, tournaments and a video vault.
+
+## Elsewhere
+
+- [GitHub](https://github.com/jrnxf)
+- [X (Twitter)](https://twitter.com/jrn_xf)
+- [Instagram](https://instagram.com/jrn.xf)
+- [YouTube](https://www.youtube.com/@jrnxf)

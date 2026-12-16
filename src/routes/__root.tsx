@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Outlet, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import appCss from "@/index.css?url";
+import { JSON_LD, SITE } from "@/seo";
 import geistMono400 from "@fontsource/geist-mono/latin-400.css?url";
 import geistMono700 from "@fontsource/geist-mono/latin-700.css?url";
 import geistMono400Woff2 from "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2?url";
@@ -12,34 +13,33 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "jrnxf.co" },
-      { name: "description", content: "the internet nook of colby thomas" },
-      { name: "theme-color", content: "#ebe6de" },
-      { property: "og:type", content: "website" },
-      { property: "og:title", content: "jrnxf.co" },
-      {
-        property: "og:description",
-        content: "the internet nook of colby thomas",
-      },
-      { property: "og:url", content: "https://jrnxf.co" },
-      { property: "og:site_name", content: "jrnxf.co" },
-      {
-        property: "og:image",
-        content:
-          "https://avatars.githubusercontent.com/u/21346716?u=792c3f32b15ac3e6427894e576c45d29220f4b26&v=4",
-      },
-      { name: "twitter:card", content: "summary" },
-      { name: "twitter:title", content: "jrnxf.co" },
-      {
-        name: "twitter:description",
-        content: "the internet nook of colby thomas",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://avatars.githubusercontent.com/u/21346716?u=792c3f32b15ac3e6427894e576c45d29220f4b26&v=4",
-      },
+      { title: SITE.title },
+      { name: "description", content: SITE.description },
+      { name: "author", content: "Colby Thomas" },
+      { name: "theme-color", content: SITE.themeColor },
+      { property: "og:type", content: "profile" },
+      { property: "og:site_name", content: SITE.name },
+      { property: "og:title", content: SITE.title },
+      { property: "og:description", content: SITE.description },
+      { property: "og:url", content: SITE.url },
+      { property: "og:locale", content: "en_US" },
+      { property: "og:image", content: SITE.image.url },
+      { property: "og:image:type", content: "image/png" },
+      { property: "og:image:width", content: String(SITE.image.width) },
+      { property: "og:image:height", content: String(SITE.image.height) },
+      { property: "og:image:alt", content: SITE.image.alt },
+      { property: "profile:first_name", content: "Colby" },
+      { property: "profile:last_name", content: "Thomas" },
+      { property: "profile:username", content: "jrnxf" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:site", content: SITE.twitter },
+      { name: "twitter:creator", content: SITE.twitter },
+      { name: "twitter:title", content: SITE.title },
+      { name: "twitter:description", content: SITE.description },
+      { name: "twitter:image", content: SITE.image.url },
+      { name: "twitter:image:alt", content: SITE.image.alt },
     ],
+    scripts: [{ type: "application/ld+json", children: JSON.stringify(JSON_LD) }],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: geistMono400 },
@@ -58,11 +58,10 @@ export const Route = createRootRoute({
         type: "font/woff2",
         crossOrigin: "anonymous",
       },
-      {
-        rel: "icon",
-        href: "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>",
-      },
-      { rel: "apple-touch-icon", href: "/icon_x192.png" },
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+      { rel: "canonical", href: `${SITE.url}/` },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
       { rel: "manifest", href: "/manifest.json" },
     ],
   }),
@@ -78,6 +77,18 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
+  // the tab icon sways the voxel head, as the desk scene sways its camera
+  useEffect(() => {
+    let stop = () => {};
+    let gone = false;
+    void import("@/scene/head-icon.js").then(({ startHeadIcon }) => {
+      if (!gone) stop = startHeadIcon();
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, []);
   return (
     <html lang="en" style={{ background: "#ebe6de" }}>
       <head>

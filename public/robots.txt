@@ -1,0 +1,5 @@
+# every crawler is welcome, search and AI alike
+User-agent: *
+Allow: /
+
+Sitemap: https://jrnxf.co/sitemap.xml
