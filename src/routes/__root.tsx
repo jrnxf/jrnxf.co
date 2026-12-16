@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Outlet, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import appCss from "@/index.css?url";
 import { JSON_LD, SITE } from "@/seo";
@@ -77,6 +77,18 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
+  // the tab icon sways the voxel head, as the desk scene sways its camera
+  useEffect(() => {
+    let stop = () => {};
+    let gone = false;
+    void import("@/scene/head-icon.js").then(({ startHeadIcon }) => {
+      if (!gone) stop = startHeadIcon();
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, []);
   return (
     <html lang="en" style={{ background: "#ebe6de" }}>
       <head>
