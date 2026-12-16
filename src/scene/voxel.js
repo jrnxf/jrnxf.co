@@ -460,8 +460,10 @@ export function buildDesk(THREE, vox, { shadows = true, backdrop = "white" } = {
     }
   }
   // ---------- motion ----------
+  // the screens paint on the very first update: until then their canvases are empty, and an empty canvas
+  // is see-through, so the monitor and the clock would flash the page's light background
   let frames = 0,
-    lastDraw = 0,
+    lastDraw = -Infinity,
     screen = null;
   // a blink every 3-7 s, the eyes shut for about 135 ms, now and then twice in a row
   const BLINK = 135;
@@ -521,7 +523,7 @@ export function buildDesk(THREE, vox, { shadows = true, backdrop = "white" } = {
     framing,
     setScreen: (s) => {
       screen = s && { ...s, changedAt: performance.now() };
-      lastDraw = 0;
+      lastDraw = -Infinity;
     },
   };
 }
