@@ -2,9 +2,9 @@
 
 ## Tech Stack
 
-- **Framework** — [TanStack Start](https://tanstack.com/start) + [React 19](https://react.dev)
+- **Framework** — [Preact](https://preactjs.com), prerendered to one static page at build time
 - **Styling** — [Tailwind CSS v4](https://tailwindcss.com)
 - **Language** — [TypeScript](https://www.typescriptlang.org)
-- **Build** — [Vite 7](https://vite.dev)
-- **Hosting** — [Cloudflare Workers](https://workers.cloudflare.com)
-- **Fonts** — Geist Sans & Geist Mono via [@fontsource](https://fontsource.org)
+- **Build** — [Vite 8](https://vite.dev)
+- **Hosting** — [Cloudflare Workers](https://workers.cloudflare.com) static assets
+- **Fonts** — Geist Mono via [@fontsource](https://fontsource.org) and Fraunces, self-hosted

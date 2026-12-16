@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type React from "react";
+import type { RefObject } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { DeskHandle } from "@/scene/deskapp.js";
 import { markSVG } from "@/scene/mark.js";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,7 @@ const muted = "text-[rgba(42,38,34,0.55)]";
 
 // the project on the 3D monitor: its clip plays in an off-screen video the scene copies frames from
 function useMonitorScreen(
-  deskRef: React.MutableRefObject<DeskHandle | null>,
+  deskRef: RefObject<DeskHandle | null>,
   ready: boolean,
   index: number | null,
 ) {
@@ -92,7 +92,7 @@ function IndexDisplay({ index, go, close, instant }: Nav) {
       <button
         type="button"
         onClick={close}
-        style={{ "--i": PROJECTS.length } as React.CSSProperties}
+        style={{ "--i": PROJECTS.length }}
         className={cn(pill, "idx-in mb-3 self-start")}
       >
         back to the desk
@@ -101,7 +101,7 @@ function IndexDisplay({ index, go, close, instant }: Nav) {
         {PROJECTS.map((p, i) => (
           <li
             key={p.name}
-            style={{ "--i": i } as React.CSSProperties}
+            style={{ "--i": i }}
             className="idx-in border-t border-[rgba(42,38,34,0.12)] last:border-b"
           >
             <button
@@ -154,12 +154,12 @@ function IndexDisplay({ index, go, close, instant }: Nav) {
                       serif,
                       "idx-reveal text-[15px] leading-snug text-[rgba(42,38,34,0.88)]",
                     )}
-                    style={{ "--d": 0 } as React.CSSProperties}
+                    style={{ "--d": 0 }}
                   >
                     {p.blurb}
                   </p>
                   {(p.repo || p.demo) && (
-                    <div className="idx-reveal" style={{ "--d": 45 } as React.CSSProperties}>
+                    <div className="idx-reveal" style={{ "--d": 45 }}>
                       <div className="-ml-2.5 flex items-center gap-1 font-mono text-xs">
                         {p.repo && (
                           <a
@@ -191,7 +191,7 @@ function IndexDisplay({ index, go, close, instant }: Nav) {
                               viewBox="0 0 12 12"
                               aria-hidden="true"
                               className="h-2.5 w-2.5 fill-none stroke-current"
-                              strokeWidth="1.4"
+                              stroke-width="1.4"
                             >
                               <path d="M4 2h6v6M10 2 3 9" />
                             </svg>
@@ -316,7 +316,7 @@ function CarouselCard({ index, go, close }: Nav) {
 
 // The homepage hero: me at my desk in a soft white void, terminals on the screen; "projects" leans in on the
 // monitor and shows what is on it. The scene is drawn by three.js, which only loads in the browser, so the
-// server renders the words around it.
+// build renders the words around it into the page.
 export function DeskScene() {
   const stageRef = useRef<HTMLDivElement>(null);
   const deskRef = useRef<DeskHandle | null>(null);

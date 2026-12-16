@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "preact/hooks";
 import { cn } from "@/lib/utils";
 
 type LinkItem = { label: string; href: string };

@@ -1,5 +1,27 @@
 @import "tailwindcss";
 
+/* The page's two typefaces: Geist Mono 400 for the UI text (the 500 some text asks for falls back to it) and
+   Fraunces 300 for the lines in serif, the exact latin file Google Fonts served (OFL, see fonts/OFL-Fraunces.txt).
+   Both are preloaded with the page (src/fonts.ts). font-display block keeps the text back for the moment it
+   takes them to land, instead of painting a fallback face that later swaps over and settles. */
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 300;
+  font-display: block;
+  src: url("@/fonts/fraunces-latin-opsz-300.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
   --font-mono: "Geist Mono", ui-monospace, monospace;
 
