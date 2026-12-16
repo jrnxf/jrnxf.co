@@ -1,12 +1,12 @@
-// The tab icon: my voxel head, drawn live from jrnxf.vox, turns to look at the pointer. The browser has
-// no API for where the tab sits, so the head follows the pointer from the middle of the page.
+// The tab icon: my voxel head, drawn live from jrnxf.vox, turning slowly in place.
 import { parseVox, splitParts } from "./voxel.js";
 import VOX_URL from "./jrnxf.vox?url";
 
 const S = 0.4; // one voxel in scene units, as in voxel.js
 const SIZE = 32; // the icon, in pixels
 const DRAW = 128; // drawn this big first, then scaled down, so the edges stay clean
-const EVERY = 80; // ms between two icon updates; the tab strip needs no more
+const EVERY = 1000 / 12; // ms between two icon updates, 12 a second; the tab strip needs no more
+const TURN = 4000; // ms for one full turn: 7.5 degrees a frame
 
 // each face of a voxel and how much light it gets: sides, top, bottom, front, back
 const FACES = [
@@ -113,8 +113,9 @@ export function headPainter(cells) {
   };
 }
 
-// Starts the live icon and returns a function that stops it and puts the still icons back. It does
-// nothing without a mouse or with reduced motion: the still favicon.svg then stays.
+// Starts the spinning icon and returns a function that stops it and puts the still icons back. It
+// does nothing on touch screens, which show no tab strip, or with reduced motion: the still
+// favicon.svg then stays.
 export function startHeadIcon() {
   const noop = () => {};
   if (typeof window === "undefined") return noop;
@@ -122,15 +123,8 @@ export function startHeadIcon() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return noop;
 
   let stopped = false,
-    paint = null,
     link = null,
-    raf = 0,
-    timer = 0,
-    last = -1e9;
-  let yaw = 0,
-    el = -10,
-    toYaw = 0,
-    toEl = -10;
+    timer = 0;
   const big = document.createElement("canvas"),
     small = document.createElement("canvas");
   big.width = big.height = DRAW;
@@ -138,11 +132,13 @@ export function startHeadIcon() {
   const bctx = big.getContext("2d"),
     sctx = small.getContext("2d");
   const still = [...document.querySelectorAll('link[rel~="icon"]')];
+  const t0 = performance.now();
 
-  const show = () => {
-    timer = 0;
-    last = performance.now();
-    paint(bctx, yaw, el);
+  // the angle comes from the clock, so a hidden tab, whose timers the browser slows, keeps the pace
+  const show = (paint) => {
+    if (stopped) return;
+    const yaw = ((((performance.now() - t0) / TURN) * 360 + 180) % 360) - 180;
+    paint(bctx, yaw, -10);
     sctx.clearRect(0, 0, SIZE, SIZE);
     sctx.imageSmoothingQuality = "high";
     sctx.drawImage(big, 0, 0, SIZE, SIZE);
@@ -155,25 +151,7 @@ export function startHeadIcon() {
       document.head.appendChild(link);
     }
     link.href = small.toDataURL("image/png");
-  };
-  const queue = () => {
-    if (timer) return;
-    timer = window.setTimeout(show, Math.max(0, EVERY - (performance.now() - last)));
-  };
-  const step = () => {
-    raf = 0;
-    yaw += (toYaw - yaw) * 0.18;
-    el += (toEl - el) * 0.18;
-    queue();
-    if (Math.abs(toYaw - yaw) > 0.3 || Math.abs(toEl - el) > 0.3) raf = requestAnimationFrame(step);
-  };
-  // right of the middle turns the face to its left, toward the pointer; low tilts it down
-  const onMove = (e) => {
-    const nx = (e.clientX / innerWidth) * 2 - 1,
-      ny = (e.clientY / innerHeight) * 2 - 1;
-    toYaw = Math.max(-65, Math.min(65, -nx * 65));
-    toEl = Math.max(-28, Math.min(18, -ny * 24 - 4));
-    if (paint && !raf) raf = requestAnimationFrame(step);
+    timer = window.setTimeout(show, EVERY, paint);
   };
 
   fetch(VOX_URL)
@@ -182,17 +160,13 @@ export function startHeadIcon() {
       return r.arrayBuffer();
     })
     .then((buf) => {
-      if (stopped) return;
       const { voxels, colour } = parseVox(buf);
-      paint = headPainter(splitParts(voxels, colour).head);
-      addEventListener("pointermove", onMove, { passive: true });
+      show(headPainter(splitParts(voxels, colour).head));
     })
     .catch(() => {}); // the still icon stays
 
   return () => {
     stopped = true;
-    removeEventListener("pointermove", onMove);
-    cancelAnimationFrame(raf);
     clearTimeout(timer);
     if (link) {
       link.remove();

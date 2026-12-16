@@ -77,7 +77,7 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
-  // the tab icon turns to follow the pointer
+  // the tab icon spins the voxel head
   useEffect(() => {
     let stop = () => {};
     let gone = false;
