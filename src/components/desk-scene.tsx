@@ -437,10 +437,14 @@ export function DeskScene() {
           inProjects && "opacity-0",
         )}
       >
-        <div
-          className="w-[110px] sm:w-[150px] [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
-          dangerouslySetInnerHTML={{ __html: MARK }}
-        />
+        <h1 className="m-0">
+          <span className="sr-only">Colby Thomas (jrnxf)</span>
+          <span
+            aria-hidden="true"
+            className="block w-[110px] sm:w-[150px] [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
+            dangerouslySetInnerHTML={{ __html: MARK }}
+          />
+        </h1>
         <p className="mt-2.5 font-['Fraunces',serif] text-base font-light leading-[1.35] text-[rgba(42,38,34,0.9)] sm:text-[clamp(17px,2vw,21px)]">
           fast tools, slow mornings
           <br />
@@ -450,6 +454,19 @@ export function DeskScene() {
 
       {!inProjects && (
         <>
+          {/* the projects as plain text for screen readers and crawlers, which never open the projects view */}
+          <nav aria-label="Projects list" className="sr-only">
+            <ul>
+              {PROJECTS.map((p) => (
+                <li key={p.name}>
+                  <a href={p.demo ?? (p.repo ? `https://github.com/${p.repo}` : undefined)}>
+                    {p.name}
+                  </a>
+                  : {p.blurb}
+                </li>
+              ))}
+            </ul>
+          </nav>
           <div
             className={cn(
               "pointer-events-none absolute bottom-[max(60px,calc(env(safe-area-inset-bottom)+42px))] left-1/2 z-[3] -translate-x-1/2 whitespace-nowrap font-mono text-[11px] font-medium sm:text-xs",
