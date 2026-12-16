@@ -1,8 +1,58 @@
 // The app around the voxel desk: the renderer and an orbit camera. `startDesk` returns a handle whose `destroy` undoes it all.
 
-import * as THREE from "three";
+import {
+  BoxGeometry,
+  CanvasTexture,
+  Color,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  NoToneMapping,
+  PCFSoftShadowMap,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
+  ShadowMaterial,
+  Vector3,
+  WebGLRenderer,
+  sRGBEncoding,
+} from "three";
+// only the parts of three the scene uses, so the bundler leaves out the rest; voxel.js takes them as THREE
+const THREE = {
+  BoxGeometry,
+  CanvasTexture,
+  Color,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  NoToneMapping,
+  PCFSoftShadowMap,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
+  ShadowMaterial,
+  Vector3,
+  WebGLRenderer,
+  sRGBEncoding,
+};
 import { buildDesk } from "./voxel.js";
-import VOX_URL from "./jrnxf.vox?url";
+// the voxels ride inside this chunk as a data URL: the CDN compresses the chunk (a .vox file alone goes out
+// uncompressed, about 4 times larger), and the scene needs no second request after its code arrives
+import VOX_URL from "./jrnxf.vox?inline";
 
 export function startDesk({ stage, backdrop = "white" }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -19,7 +69,7 @@ export function startDesk({ stage, backdrop = "white" }) {
   // the canvas owns touch gestures: one finger turns the room, two fingers zoom it
   renderer.domElement.style.touchAction = "none";
   const scene = new THREE.Scene();
-  // the voxels load from the .vox file; until they arrive the stage stays empty
+  // the voxels decode from the data URL; until they do the stage stays empty
   let desk = null,
     dead = false,
     screen = null;
