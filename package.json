@@ -24,10 +24,5 @@
     "vite": "^7",
     "wrangler": "^4.81.1"
   },
-  "prettier": {
-    "semi": false,
-    "singleQuote": true,
-    "trailingComma": "all"
-  },
   "packageManager": "pnpm@10.29.2"
 }
