@@ -93,7 +93,7 @@ function IndexDisplay({ index, go, close, instant }: Nav) {
         type="button"
         onClick={close}
         style={{ "--i": PROJECTS.length }}
-        className={cn(pill, "idx-in mb-3 self-start")}
+        className={cn(pill, "idx-in mb-3 self-start border-[rgba(42,38,34,0.18)] px-3")}
       >
         back to the desk
       </button>
@@ -173,7 +173,7 @@ function IndexDisplay({ index, go, close, instant }: Nav) {
                               "inline-flex h-9 w-9 items-center justify-center rounded-full",
                             )}
                           >
-                            <GithubIcon className="h-[18px] w-[18px]" />
+                            <GithubIcon />
                           </a>
                         )}
                         {p.demo && (
@@ -277,7 +277,7 @@ function CarouselCard({ index, go, close }: Nav) {
             aria-label={`${p.name} on GitHub`}
             className={cn(quiet, "inline-flex h-11 w-11 items-center justify-center rounded-full")}
           >
-            <GithubIcon className="h-[18px] w-[18px]" />
+            <GithubIcon />
           </a>
         )}
         {p.demo && (
@@ -292,7 +292,11 @@ function CarouselCard({ index, go, close }: Nav) {
         )}
       </div>
       <div className="flex items-center justify-between">
-        <button type="button" onClick={close} className={cn(pill, "min-h-11 px-4")}>
+        <button
+          type="button"
+          onClick={close}
+          className={cn(pill, "min-h-11 border-[rgba(42,38,34,0.18)] px-4")}
+        >
           back to the desk
         </button>
         <div className="flex gap-1.5" aria-hidden="true">
@@ -479,7 +483,7 @@ export function DeskScene() {
             <button
               type="button"
               onClick={() => setPicked(0)}
-              className={cn(pill, "border-[rgba(42,38,34,0.3)] max-sm:min-h-11 max-sm:px-5")}
+              className={cn(pill, "border-[rgba(42,38,34,0.3)] px-3 max-sm:min-h-11 max-sm:px-5")}
             >
               projects →
             </button>
