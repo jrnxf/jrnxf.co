@@ -13,6 +13,8 @@ export type Project = {
   blurb: string;
   clip?: string;
   demo?: string;
+  // the demo link's word, "demo" when left out: a live app is linked as "app"
+  demoLabel?: string;
   repo?: string;
   stars?: number;
 };
@@ -52,6 +54,8 @@ const WRITTEN: Project[] = [
     blurb: "A home for unicyclists: a trick encyclopedia, games, tournaments and a video vault.",
     // the clip is a signed-in walk from a user page to ask, recorded in a browser (demos/unehaus.ts)
     clip: "unehaus",
+    demo: "https://une.haus",
+    demoLabel: "app",
     repo: "jrnxf/une.haus",
     stars: 4,
   },
