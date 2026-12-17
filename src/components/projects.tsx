@@ -2,8 +2,8 @@ import { useEffect, useState } from "preact/hooks";
 
 type LinkItem = { label: string; href: string };
 
-// the projects, in the order they show. A clip is a small muted loop in /work (re-recorded from demos/*.tape);
-// a project without one shows a labelled placeholder until its clip is made. stars is a snapshot of the
+// the projects, in the order they show. A clip is a muted 1920-wide loop in src/clips, named here without its
+// .mp4 (demos/render.sh makes them); a project without one shows a labelled placeholder until its clip is made. stars is a snapshot of the
 // GitHub star count, shown until a fresh count arrives (see useStars). Every public project shows its count. A
 // project with no repo is private: it shows no GitHub link and no count until it is published. The list
 // is ordered by that snapshot, most stars first among the projects over SORT_STARS_OVER, the rest after them in
@@ -31,7 +31,8 @@ const WRITTEN: Project[] = [
     name: "drip",
     blurb:
       "One command shows a brief native card from your Mac's notch when a build or a coding agent finishes, then gets out of the way.",
-    // the clip is the demo from the drip README, cropped to 16:9 round the notch and shrunk to a small mp4
+    // the clip is the demo from the drip README cut to 16:9 round the notch (demos/render.sh drip), only 1024
+    // wide: the README demo is a 612 px tall strip
     clip: "drip",
     demo: "https://drip.jrnxf.co",
     repo: "jrnxf/drip",
@@ -41,7 +42,7 @@ const WRITTEN: Project[] = [
     name: "gh-eco",
     blurb:
       "A GitHub CLI extension for exploring the ecosystem: look anyone up and browse their profile, contributions and repositories in the terminal.",
-    // the clip is the demo from the gh-eco README, shrunk to a small mp4 (not recorded from a tape)
+    // the clip is recorded from demos/gh-eco.tape, live data from GitHub
     clip: "gh-eco",
     repo: "jrnxf/gh-eco",
     stars: 482,
@@ -49,7 +50,7 @@ const WRITTEN: Project[] = [
   {
     name: "une.haus",
     blurb: "A home for unicyclists: a trick encyclopedia, games, tournaments and a video vault.",
-    // the clip is a signed-in walk from the home page to users to ask, recorded in a browser (not from a tape)
+    // the clip is a signed-in walk from a user page to ask, recorded in a browser (demos/unehaus.ts)
     clip: "unehaus",
     repo: "jrnxf/une.haus",
     stars: 4,

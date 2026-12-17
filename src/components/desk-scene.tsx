@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { DeskHandle } from "@/scene/deskapp.js";
 import { markSVG } from "@/scene/mark.js";
 import { cn } from "@/lib/utils";
+import { playClip, preloadClips } from "@/lib/clips";
 import { ABOUT_LINKS, GithubIcon, PROJECTS, StarIcon, pill, useStars } from "@/components/projects";
 
 const MARK = markSVG();
@@ -31,44 +32,32 @@ const quiet =
   "text-[rgba(42,38,34,0.6)] transition-colors hover:text-[#2a2622] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fb9890]";
 const muted = "text-[rgba(42,38,34,0.55)]";
 
-// the project on the 3D monitor: its clip plays in an off-screen video the scene copies frames from
+// the project on the 3D monitor: its clip plays in an off-screen video the scene copies frames from. The clips
+// start loading once the scene is up and the page is idle, so each one is ready before it is picked.
 function useMonitorScreen(
   deskRef: RefObject<DeskHandle | null>,
   ready: boolean,
   index: number | null,
 ) {
-  const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    const desk = deskRef.current,
-      v = video.current;
-    if (!desk || !v) return;
+    if (!ready) return;
+    const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1));
+    const cancel = window.cancelIdleCallback ?? clearTimeout;
+    const id = idle(() => preloadClips(), { timeout: 2000 });
+    return () => cancel(id);
+  }, [ready]);
+  useEffect(() => {
+    const desk = deskRef.current;
+    if (!desk) return;
     if (index === null) {
-      v.pause();
+      playClip(null);
       desk.setScreen(null);
       return;
     }
     const project = PROJECTS[index];
-    if (project.clip) {
-      v.src = `/work/${project.clip}.mp4`;
-      v.currentTime = 0;
-      void v.play().catch(() => {});
-    } else {
-      v.pause();
-      v.removeAttribute("src");
-    }
-    desk.setScreen({ name: project.name, video: project.clip ? v : null });
+    if (project.clip) preloadClips(project.clip);
+    desk.setScreen({ name: project.name, video: playClip(project.clip ?? null) });
   }, [deskRef, ready, index]);
-  return (
-    <video
-      ref={video}
-      muted
-      loop
-      playsInline
-      preload="auto"
-      aria-hidden="true"
-      className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0"
-    />
-  );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -422,7 +411,7 @@ export function DeskScene() {
   const pickedRef = useRef<number | null>(null);
   pickedRef.current = picked;
 
-  const hiddenVideo = useMonitorScreen(deskRef, ready, picked);
+  useMonitorScreen(deskRef, ready, picked);
   const nav: Nav = { index: picked ?? 0, go: (to) => go(to), close, instant: viaKey.current };
 
   return (
@@ -430,7 +419,6 @@ export function DeskScene() {
       aria-label="Colby at a desk, in voxels"
       className="relative z-10 h-dvh overflow-hidden bg-[#ebe6de] text-[#2a2622]"
     >
-      {hiddenVideo}
       <div
         ref={stageRef}
         className="desk-stage absolute inset-0 [&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"
