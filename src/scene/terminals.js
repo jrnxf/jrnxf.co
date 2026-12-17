@@ -368,12 +368,14 @@ export function topoHeight(u, v) {
 
 // drawn once, then copied onto the screen each time it is painted
 let wallpaper = null;
-function wallpaperCanvas() {
+// drawn once at the monitor canvas's own scale, so its contour lines stay sharp
+function wallpaperCanvas(scale) {
   if (!wallpaper) {
     wallpaper = document.createElement("canvas");
-    wallpaper.width = W;
-    wallpaper.height = H;
+    wallpaper.width = W * scale;
+    wallpaper.height = H * scale;
     const x = wallpaper.getContext("2d");
+    x.scale(scale, scale);
     x.fillStyle = TOPO_BG;
     x.fillRect(0, 0, W, H);
     contours(x, topoHeight, { values: Array.from({ length: 56 }, (_, i) => i - 45) });
@@ -387,7 +389,8 @@ const BEZEL = "#151517",
   FRAME = 4;
 
 // A project shown on the whole screen instead of the terminals: its clip, cover-fitted, or a labelled
-// placeholder until it has one. screen is { name, video? }.
+// placeholder for a project with no clip. screen is { name, video? }. A clip is held in memory before it is
+// picked (src/lib/clips.ts), so its frame is there at once; if it is not, the screen stays plain until it is.
 function paintProject(x, { name, video }) {
   x.fillStyle = CURSOR.terminalBg;
   x.fillRect(0, 0, W, H);
@@ -396,7 +399,7 @@ function paintProject(x, { name, video }) {
       w = video.videoWidth * s,
       h = video.videoHeight * s;
     x.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
-  } else {
+  } else if (!video) {
     x.fillStyle = CURSOR.faint;
     x.font = `14px ${MONO}`;
     x.textAlign = "center";
@@ -428,7 +431,7 @@ export function paintTerminals(x, t, screen = null) {
 }
 
 function paintDesktop(x, t) {
-  x.drawImage(wallpaperCanvas(), 0, 0);
+  x.drawImage(wallpaperCanvas(x.getTransform().a), 0, 0, W, H);
   x.fillStyle = "rgba(20,20,20,.82)";
   x.fillRect(0, 0, W, 18);
   const wins = windowsAt(t);

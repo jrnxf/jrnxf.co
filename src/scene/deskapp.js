@@ -60,6 +60,11 @@ export function startDesk({ stage, backdrop = "white" }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setClearColor(0x000000, 0);
   const pixelRatio = () => Math.min(devicePixelRatio || 1, phone() ? 1.5 : 2);
+  // the monitor's canvas size, picked once at load. In the projects view the screen spans about 52-60% of the
+  // canvas's width in device pixels (measured at 1920x1080@1x, 1440x900@2x, 1728x1117@2x and 2560x1440@2x). Past
+  // 2500 device pixels the screen is over about 1300 pixels wide, more than a 1280x720 canvas holds, so it gets
+  // 1920x1080 to match the 1920-wide clips. Phones and small windows stay at 1280x720.
+  const screenScale = () => (innerWidth * pixelRatio() > 2500 ? 3 : 2);
   renderer.setPixelRatio(pixelRatio());
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = true;
@@ -80,7 +85,7 @@ export function startDesk({ stage, backdrop = "white" }) {
     })
     .then((buf) => {
       if (dead) return;
-      desk = buildDesk(THREE, buf, { shadows: true, backdrop });
+      desk = buildDesk(THREE, buf, { shadows: true, backdrop, screenScale: screenScale() });
       scene.add(desk.root);
       if (screen) desk.setScreen(screen);
       if (preset.r == null) goal.r = sph.r = distance();

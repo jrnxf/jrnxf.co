@@ -247,7 +247,13 @@ function voxMesh(THREE, cells, shadows, pivot = [0, 0, 0]) {
 const centroid = (cells) =>
   [0, 1, 2].map((a) => cells.reduce((s, v) => s + v.at[a], 0) / cells.length);
 
-export function buildDesk(THREE, vox, { shadows = true, backdrop = "white" } = {}) {
+// screenScale is the monitor canvas's pixels per unit of the 640x360 layout the terminals paint in: 2 gives a
+// 1280x720 canvas, 3 a 1920x1080 one (see screenScale in deskapp.js)
+export function buildDesk(
+  THREE,
+  vox,
+  { shadows = true, backdrop = "white", screenScale = 2 } = {},
+) {
   const root = new THREE.Group();
   const { voxels, colour } = parseVox(vox);
   const parts = splitParts(voxels, colour);
@@ -308,7 +314,8 @@ export function buildDesk(THREE, vox, { shadows = true, backdrop = "white" } = {
   // the monitor's plane is derived from the screen face of its voxels, inset inside the bezel, filling the face down to the chin
   const monFace = frontFace(voxels, ...MONITOR_BOX),
     monRect = screenRect(monFace, MONITOR_INSET, undefined, MONITOR_BOTTOM);
-  const mon = canvasPlane(THREE, 640, 360, monRect.w, monRect.h);
+  // the monitor's canvas is sized to how large the screen shows, so a project clip stays sharp up close
+  const mon = canvasPlane(THREE, 640 * screenScale, 360 * screenScale, monRect.w, monRect.h);
   mon.mesh.position.set((monRect.x0 + monRect.x1) / 2, monRect.y0 + monRect.h / 2, monRect.z);
   root.add(mon.mesh);
   // the jrnxf mark on the back of the monitor, in a soft grey, read from behind
@@ -464,6 +471,7 @@ export function buildDesk(THREE, vox, { shadows = true, backdrop = "white" } = {
   // is see-through, so the monitor and the clock would flash the page's light background
   let frames = 0,
     lastDraw = -Infinity,
+    lastClipTime = -1,
     screen = null;
   // a blink every 3-7 s, the eyes shut for about 135 ms, now and then twice in a row
   const BLINK = 135;
@@ -505,10 +513,20 @@ export function buildDesk(THREE, vox, { shadows = true, backdrop = "white" } = {
       head.position.x = Math.sin(now / 4200) * 0.18;
       blink(now);
     }
-    if (now - lastDraw > 66) {
-      lastDraw = now;
+    // the desk's terminals repaint about 15 times a second. A project clip repaints on each new frame of the
+    // video instead, so it plays at its own frame rate, and also on every frame of the fade-in
+    const clip = screen?.video;
+    const fresh = clip
+      ? clip.currentTime !== lastClipTime || now - screen.changedAt < 300
+      : now - lastDraw > 66;
+    if (fresh) {
+      lastClipTime = clip ? clip.currentTime : -1;
+      mon.ctx.setTransform(screenScale, 0, 0, screenScale, 0, 0);
       paintTerminals(mon.ctx, reduced ? 6 : now / 1000, screen);
       mon.tex.needsUpdate = true;
+    }
+    if (now - lastDraw > 66) {
+      lastDraw = now;
       drawClock(now, reduced);
     }
     drawSteam(now, reduced);
