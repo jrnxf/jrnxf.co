@@ -4,7 +4,7 @@
 // clock, the steam and the light. Written against three r128.
 
 import { MARK } from "./mark.js";
-import { paintTerminals } from "./terminals.js";
+import { SWAP_MS, paintTerminals } from "./terminals.js";
 
 // one voxel is 0.4 scene units, the 2.5x density the captain chose
 const S = 0.4;
@@ -472,7 +472,13 @@ export function buildDesk(
   let frames = 0,
     lastDraw = -Infinity,
     lastClipTime = -1,
-    screen = null;
+    screen = null,
+    swapAt = -Infinity;
+  // the picture the screen showed before the last swap, faded out over the new one
+  const before = document.createElement("canvas");
+  before.width = mon.canvas.width;
+  before.height = mon.canvas.height;
+  const beforeCtx = before.getContext("2d");
   // a blink every 3-7 s, the eyes shut for about 135 ms, now and then twice in a row
   const BLINK = 135;
   let blinks = [],
@@ -514,15 +520,20 @@ export function buildDesk(
       blink(now);
     }
     // the desk's terminals repaint about 15 times a second. A project clip repaints on each new frame of the
-    // video instead, so it plays at its own frame rate, and also on every frame of the fade-in
-    const clip = screen?.video;
-    const fresh = clip
-      ? clip.currentTime !== lastClipTime || now - screen.changedAt < 300
-      : now - lastDraw > 66;
+    // video instead, so it plays at its own frame rate. Every frame of a swap repaints, for the crossfade
+    const clip = screen?.video,
+      swap = Math.min(1, (performance.now() - swapAt) / SWAP_MS);
+    const fresh = swap < 1 || (clip ? clip.currentTime !== lastClipTime : now - lastDraw > 66);
     if (fresh) {
       lastClipTime = clip ? clip.currentTime : -1;
       mon.ctx.setTransform(screenScale, 0, 0, screenScale, 0, 0);
       paintTerminals(mon.ctx, reduced ? 6 : now / 1000, screen);
+      if (swap < 1) {
+        mon.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        mon.ctx.globalAlpha = (1 - swap) ** 3;
+        mon.ctx.drawImage(before, 0, 0);
+        mon.ctx.globalAlpha = 1;
+      }
       mon.tex.needsUpdate = true;
     }
     if (now - lastDraw > 66) {
@@ -540,7 +551,11 @@ export function buildDesk(
     update,
     framing,
     setScreen: (s) => {
-      screen = s && { ...s, changedAt: performance.now() };
+      // keep what shows now (mid-swap, the blend) to fade out over the new picture
+      beforeCtx.clearRect(0, 0, before.width, before.height);
+      beforeCtx.drawImage(mon.canvas, 0, 0);
+      swapAt = performance.now();
+      screen = s;
       lastDraw = -Infinity;
     },
   };
