@@ -175,7 +175,7 @@ function IndexDisplay({ index, go, close, instant }: Nav) {
                               "inline-flex h-9 items-center gap-1 rounded-full px-2.5",
                             )}
                           >
-                            demo
+                            {p.demoLabel ?? "demo"}
                             <svg
                               viewBox="0 0 12 12"
                               aria-hidden="true"
@@ -276,7 +276,7 @@ function CarouselCard({ index, go, close }: Nav) {
             rel="noopener"
             className={cn(quiet, "inline-flex h-11 items-center rounded-full px-2.5")}
           >
-            demo ↗
+            {p.demoLabel ?? "demo"} ↗
           </a>
         )}
       </div>
