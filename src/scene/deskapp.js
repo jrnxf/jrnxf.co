@@ -186,47 +186,51 @@ export function startDesk({ stage, backdrop = "white" }) {
   }
   // Every camera move is one timed, eased tween: the opening move from side on (D) to over his shoulder (B),
   // and each flyTo. The cubic ease-in-out starts and ends at rest, so the first frames creep instead of
-  // jumping, and the move takes the same time at any frame rate. Touching the scene cancels it where it is.
+  // jumping, and the move takes the same time at any frame rate. A move that starts during another one
+  // keeps the speed the camera has, and turns it toward the new target, so nothing stops dead. Touching
+  // the scene cancels it where it is.
+  // A pose is a flat list: [th, ph, r, look x, look y, look z, window x, window y, zoom]
   let tween = null;
   const INTRO_MS = 5000,
     FLY_MS = 900;
   // the pose the camera is heading for, and the pose it is in right now
-  const poseNow = () => ({
-    th: goal.th,
-    ph: goal.ph,
-    r: goal.r,
-    look: lookGoal.clone(),
-    hx: home.x,
-    hy: home.y,
-    z: 1,
-  });
-  const poseSeen = () => ({
-    th: sph.th,
-    ph: sph.ph,
-    r: sph.r,
-    look: look.clone(),
-    hx: v.x,
-    hy: v.y,
-    z: v.z,
-  });
-  function usePose(q) {
-    sph.th = goal.th = q.th;
-    sph.ph = goal.ph = q.ph;
-    sph.r = goal.r = q.r;
-    look.copy(q.look);
-    lookGoal.copy(q.look);
-    g.z = v.z = q.z;
-    g.x = v.x = q.hx;
-    g.y = v.y = q.hy;
+  const poseNow = () => [goal.th, goal.ph, goal.r, ...lookGoal.toArray(), home.x, home.y, 1];
+  const poseSeen = () => [sph.th, sph.ph, sph.r, ...look.toArray(), v.x, v.y, v.z];
+  function usePose([th, ph, r, lx, ly, lz, hx, hy, z]) {
+    sph.th = goal.th = th;
+    sph.ph = goal.ph = ph;
+    sph.r = goal.r = r;
+    look.set(lx, ly, lz);
+    lookGoal.set(lx, ly, lz);
+    g.z = v.z = z;
+    g.x = v.x = hx;
+    g.y = v.y = hy;
     applyView();
   }
-  function startTween(a, view, ms) {
+  // the ease, its slope, and the Hermite curve that adds a start speed m0 and still ends at rest
+  const inOut = (u) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2),
+    inOutSlope = (u) => (u < 0.5 ? 12 * u ** 2 : 12 * (1 - u) ** 2),
+    h10 = (u) => u ** 3 - 2 * u ** 2 + u,
+    h10Slope = (u) => 3 * u ** 2 - 4 * u + 1;
+  const progress = (t, now) => (t.t0 == null ? 0 : Math.min(1, (now - t.t0) / t.ms));
+  // how fast each part of the pose moves now, per millisecond
+  function speedNow() {
+    if (!tween) return null;
+    const { a, b, m0, ms } = tween,
+      u = progress(tween, performance.now());
+    if (u === 1) return null;
+    return a.map((x, i) => ((b[i] - x) * inOutSlope(u) + m0[i] * h10Slope(u)) / ms);
+  }
+  function startTween(a, view, ms, speed = null) {
     setView(view);
     const b = poseNow();
     // turn the short way round: a drag can leave th any number of turns away
-    b.th = a.th + Math.atan2(Math.sin(b.th - a.th), Math.cos(b.th - a.th));
+    b[0] = a[0] + Math.atan2(Math.sin(b[0] - a[0]), Math.cos(b[0] - a[0]));
     usePose(a);
-    tween = { a, b, ms, t0: null };
+    // the clock starts at the frame now on screen, so the next frame already moves: a move that took over
+    // from another one would otherwise stand still for a frame. Before any frame it starts on the first one
+    const t0 = performance.now() - lastNow < 100 ? lastNow : null;
+    tween = { a, b, ms, t0, m0: a.map((_, i) => (speed ? speed[i] * ms : 0)) };
   }
   function startIntro() {
     if (reduced) return;
@@ -236,36 +240,24 @@ export function startDesk({ stage, backdrop = "white" }) {
   // fly from wherever the camera is now, so a second move during the first one carries on without a jump
   function flyTo(view) {
     if (reduced || !desk) return setView(view);
-    startTween(poseSeen(), view, FLY_MS);
+    startTween(poseSeen(), view, FLY_MS, speedNow());
   }
   // stop the tween and let the camera ease on to its target, for when the target moves (a resize)
   function settleTween() {
     if (!tween) return;
-    const { b } = tween;
+    const [th, ph, r, lx, ly, lz, hx, hy] = tween.b;
     tween = null;
-    goal.th = b.th;
-    goal.ph = b.ph;
-    goal.r = b.r;
-    lookGoal.copy(b.look);
-    g.z = 1;
-    g.x = b.hx;
-    g.y = b.hy;
+    Object.assign(goal, { th, ph, r });
+    lookGoal.set(lx, ly, lz);
+    Object.assign(g, { x: hx, y: hy, z: 1 });
   }
   function stepTween(now) {
     tween.t0 ??= now;
-    const u = Math.min(1, (now - tween.t0) / tween.ms),
-      e = u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2;
-    const { a, b } = tween,
-      mix = (x, y) => x + (y - x) * e;
-    usePose({
-      th: mix(a.th, b.th),
-      ph: mix(a.ph, b.ph),
-      r: mix(a.r, b.r),
-      look: a.look.clone().lerp(b.look, e),
-      hx: mix(a.hx, b.hx),
-      hy: mix(a.hy, b.hy),
-      z: mix(a.z, b.z),
-    });
+    const { a, b, m0 } = tween,
+      u = progress(tween, now),
+      e = inOut(u),
+      h = h10(u);
+    usePose(a.map((x, i) => x + (b[i] - x) * e + m0[i] * h));
     if (u === 1) tween = null;
   }
   function setView(name) {
