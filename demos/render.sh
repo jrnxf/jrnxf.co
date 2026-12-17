@@ -4,11 +4,11 @@
 # put it on PATH for one run with: nix shell nixpkgs#vhs
 #
 #   demos/render.sh thokr
-#   demos/render.sh drip path/to/demo.webp   (drip: no tape, a 16:9 cut from its README demo, see below)
+#   demos/render.sh drip path/to/demo.mp4    (drip: no tape, real cards filmed at the notch, see below)
 #   demos/render.sh unehaus path/to/frames    (une.haus: frames from demos/unehaus.ts, a signed-in browser)
 set -e
 
-# H.264 at CRF 26 (28 for drip, whose wallpaper grain is costly and hides the difference), one key frame for the
+# H.264 at CRF 26 (30 for drip, whose wallpaper grain is costly: its card text looks the same as at CRF 26), one key frame for the
 # whole loop, no audio, fast start. AV1 at CRF 36 came out larger than this for drip, so the clips stay H.264.
 encode() { # <in> <out> <crf> [filter]
   ffmpeg -y -loglevel error -i "$1" ${4:+-vf "$4"} -c:v libx264 -preset veryslow -crf "$3" \
@@ -16,9 +16,10 @@ encode() { # <in> <out> <crf> [filter]
 }
 
 if [ "$1" = drip ]; then
-  # drip's README demo (jrnxf/assets drip/demo.webp) is a 1600x612 strip at 60 fps, filmed by drip's
-  # scripts/record-demo.sh. The clip is the 1024x576 cut round the notch at 30 fps.
-  encode "${2:?the drip demo.webp}" src/clips/drip.mp4 28 "crop=1024:576:288:0,fps=30"
+  # the take is drip's scripts/record-demo.sh on a 2x Mac with the notch, changed to film a 720x405-point
+  # region (region_width and region_height) and to keep that whole region in demo.mp4, not the trim to the
+  # cards. So the clip is 1440x810: a 1920-wide cut would make the cards smaller on the monitor, not sharper.
+  encode "${2:?the drip demo.mp4}" src/clips/drip.mp4 30 "fps=30"
   exit
 fi
 

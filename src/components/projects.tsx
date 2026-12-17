@@ -31,8 +31,8 @@ const WRITTEN: Project[] = [
     name: "drip",
     blurb:
       "One command shows a brief native card from your Mac's notch when a build or a coding agent finishes, then gets out of the way.",
-    // the clip is the demo from the drip README cut to 16:9 round the notch (demos/render.sh drip), only 1024
-    // wide: the README demo is a 612 px tall strip
+    // the clip is real cards filmed at the notch with drip's own record script in a 16:9 region, 1440 wide
+    // (demos/render.sh drip)
     clip: "drip",
     demo: "https://drip.jrnxf.co",
     repo: "jrnxf/drip",
