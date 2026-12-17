@@ -12,4 +12,6 @@ export function startDesk(options: {
   stage: HTMLElement;
   /** the colour of the void around the desk */
   backdrop?: "white" | "black";
+  /** called once, right after the first frame that has the voxels in it is drawn */
+  onFirstFrame?: () => void;
 }): DeskHandle;

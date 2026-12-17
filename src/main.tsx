@@ -8,15 +8,18 @@ import { DeskScene } from "@/components/desk-scene";
 // 11.3.0, whose mismatch report reads a list that is null when nothing was prerendered
 if (typeof window !== "undefined") {
   const app = document.getElementById("app")!;
-  (app.firstElementChild ? hydrate : render)(<DeskScene />, app);
+  // the still picture is in the prerendered page only: the dev server shows none
+  const still = app.querySelector<HTMLImageElement>("[data-still]")?.src;
+  (app.firstElementChild ? hydrate : render)(<DeskScene still={still} />, app);
 }
 
 // Called once at build time by @preact/preset-vite. Its imports load only here, so none of them reach the
 // browser's bundle.
 export async function prerender() {
-  const [{ renderToString }, { HEAD }] = await Promise.all([
+  const [{ renderToString }, { HEAD }, { default: still }] = await Promise.all([
     import("preact-render-to-string"),
     import("@/head"),
+    import("@/scene/still.webp?inline"),
   ]);
-  return { html: renderToString(<DeskScene />), head: HEAD };
+  return { html: renderToString(<DeskScene still={still} />), head: HEAD };
 }

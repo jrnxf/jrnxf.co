@@ -54,7 +54,7 @@ import { buildDesk } from "./voxel.js";
 // uncompressed, about 4 times larger), and the scene needs no second request after its code arrives
 import VOX_URL from "./jrnxf.vox?inline";
 
-export function startDesk({ stage, backdrop = "white" }) {
+export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const phone = () => innerWidth < 720;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -239,6 +239,8 @@ export function startDesk({ stage, backdrop = "white" }) {
   }
   // fly from wherever the camera is now, so a second move during the first one carries on without a jump
   function flyTo(view) {
+    // the camera is in that view or on its way there already: a new move would cut the opening move short
+    if (PRESETS[view] === preset) return;
     if (reduced || !desk) return setView(view);
     startTween(poseSeen(), view, FLY_MS, speedNow());
   }
@@ -289,10 +291,16 @@ export function startDesk({ stage, backdrop = "white" }) {
     if (v.z < 1.001 && Math.abs(v.x) < 1e-3 && Math.abs(v.y) < 1e-3) cam.clearViewOffset();
     else cam.setViewOffset(w, h, v.x * w, v.y * h, w / v.z, h / v.z);
   }
+  let sized = "";
   function resize() {
     const w = stage.clientWidth,
       h = stage.clientHeight;
     if (!w || !h) return;
+    // a call with nothing changed does nothing. The observer always reports once when it starts, and Safari
+    // sends that report after the first frame is drawn: it would stop the opening move one frame in
+    const size = `${w} ${h} ${pixelRatio()}`;
+    if (size === sized) return;
+    sized = size;
     // re-read the pixel ratio so browser zoom (which changes it) redraws sharp
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(w, h, false);
@@ -420,6 +428,7 @@ export function startDesk({ stage, backdrop = "white" }) {
   let raf = 0,
     visible = true,
     sim = 0,
+    started = false,
     lastNow = 0,
     swayOff = 0,
     swayClock = 0,
@@ -432,7 +441,10 @@ export function startDesk({ stage, backdrop = "white" }) {
     raf = 0;
     if (!visible) return;
     // motion runs on its own clock so a pause freezes the sway, typing, steam and clock together
-    const dt = lastNow ? now - lastNow : 0;
+    // the clock starts on the first frame that has the voxels, so that frame looks the same on every load:
+    // it is the frame the page's still picture shows (demos/still.ts)
+    const dt = lastNow && started ? now - lastNow : 0;
+    started ||= !!desk;
     sim += dt;
     lastNow = now;
     // the sway swings evenly around wherever the view rests: each time it starts, it starts from zero
@@ -467,6 +479,11 @@ export function startDesk({ stage, backdrop = "white" }) {
     place();
     desk?.update(sim, reduced);
     renderer.render(scene, cam);
+    // the first frame with the voxels in it: the still picture under the canvas goes in this same frame
+    if (desk && onFirstFrame) {
+      onFirstFrame();
+      onFirstFrame = null;
+    }
     raf = requestAnimationFrame(frame);
   }
   resize();
