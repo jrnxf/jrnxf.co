@@ -444,53 +444,61 @@ export function DeskScene() {
         </p>
       </div>
 
+      {/* the projects as plain text for screen readers and crawlers, which never open the projects view */}
       {!inProjects && (
-        <>
-          {/* the projects as plain text for screen readers and crawlers, which never open the projects view */}
-          <nav aria-label="Projects list" className="sr-only">
-            <ul>
-              {PROJECTS.map((p) => (
-                <li key={p.name}>
-                  <a href={p.demo ?? (p.repo ? `https://github.com/${p.repo}` : undefined)}>
-                    {p.name}
-                  </a>
-                  : {p.blurb}
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <div
-            className={cn(
-              "pointer-events-none absolute bottom-[max(60px,calc(env(safe-area-inset-bottom)+42px))] left-1/2 z-[3] -translate-x-1/2 whitespace-nowrap font-mono text-[11px] font-medium sm:text-xs",
-              muted,
-            )}
-          >
-            {phone ? "swipe to look · pinch to zoom" : "drag to look · scroll to zoom"}
-          </div>
-          <div className="absolute bottom-[max(14px,env(safe-area-inset-bottom))] left-1/2 z-[3] flex -translate-x-1/2 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setPicked(0)}
-              className={cn(pill, "border-[rgba(42,38,34,0.3)] px-3 max-sm:min-h-11 max-sm:px-5")}
-            >
-              projects →
-            </button>
-            <ul className="hidden gap-3 font-mono text-xs sm:flex">
-              {ABOUT_LINKS.slice(0, 2).map((l) => (
-                <li key={l.label}>
-                  <a
-                    className="text-[rgba(42,38,34,0.6)] underline decoration-[rgba(42,38,34,0.25)] underline-offset-4 hover:text-[#2a2622]"
-                    href={l.href}
-                    {...(l.href.startsWith("http") ? { target: "_blank", rel: "noopener" } : {})}
-                  >
-                    {l.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </>
+        <nav aria-label="Projects list" className="sr-only">
+          <ul>
+            {PROJECTS.map((p) => (
+              <li key={p.name}>
+                <a href={p.demo ?? (p.repo ? `https://github.com/${p.repo}` : undefined)}>
+                  {p.name}
+                </a>
+                : {p.blurb}
+              </li>
+            ))}
+          </ul>
+        </nav>
       )}
+      {/* the hint and the buttons fade out with the words above as the projects view opens, and stay in the
+          page (inert) so they can fade back in */}
+      <div
+        aria-hidden={inProjects}
+        className={cn(
+          "pointer-events-none absolute bottom-[max(60px,calc(env(safe-area-inset-bottom)+42px))] left-1/2 z-[3] -translate-x-1/2 whitespace-nowrap font-mono text-[11px] font-medium transition-opacity sm:text-xs",
+          muted,
+          inProjects && "opacity-0",
+        )}
+      >
+        {phone ? "swipe to look · pinch to zoom" : "drag to look · scroll to zoom"}
+      </div>
+      <div
+        inert={inProjects}
+        className={cn(
+          "absolute bottom-[max(14px,env(safe-area-inset-bottom))] left-1/2 z-[3] flex -translate-x-1/2 items-center gap-3 transition-opacity",
+          inProjects && "pointer-events-none opacity-0",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => setPicked(0)}
+          className={cn(pill, "border-[rgba(42,38,34,0.3)] px-3 max-sm:min-h-11 max-sm:px-5")}
+        >
+          projects →
+        </button>
+        <ul className="hidden gap-3 font-mono text-xs sm:flex">
+          {ABOUT_LINKS.slice(0, 2).map((l) => (
+            <li key={l.label}>
+              <a
+                className="text-[rgba(42,38,34,0.6)] underline decoration-[rgba(42,38,34,0.25)] underline-offset-4 hover:text-[#2a2622]"
+                href={l.href}
+                {...(l.href.startsWith("http") ? { target: "_blank", rel: "noopener" } : {})}
+              >
+                {l.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {inProjects && (card ? <CarouselCard {...nav} /> : <IndexDisplay {...nav} />)}
     </section>
