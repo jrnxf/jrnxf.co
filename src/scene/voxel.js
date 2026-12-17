@@ -307,7 +307,8 @@ export function buildDesk(
     g.position.set(...el);
     g.add(voxMesh(THREE, cells, shadows, el));
     root.add(g);
-    forearms.push({ g, sx, phase: Math.random() * 6 });
+    // a fixed phase for each hand, so the first frame is the same on every load (the page's still shows it)
+    forearms.push({ g, sx, phase: sx < 0 ? 1.3 : 4.6 });
   }
 
   // screens: canvases drawn every frame or so, laid on the monitor's face and the clock's

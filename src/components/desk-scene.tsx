@@ -2,6 +2,8 @@ import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DeskHandle } from "@/scene/deskapp.js";
 import { markSVG } from "@/scene/mark.js";
+// where the still picture of the scene's first frame sits (made by demos/still.ts, with the picture)
+import STILL_BOX from "@/scene/still.json";
 import { cn } from "@/lib/utils";
 import { playClip, preloadClips } from "@/lib/clips";
 import { Tagline } from "@/components/tagline";
@@ -311,9 +313,12 @@ function CarouselCard({ index, go, close }: Nav) {
 // The homepage hero: me at my desk in a soft white void, terminals on the screen; "projects" leans in on the
 // monitor and shows what is on it. The scene is drawn by three.js, which only loads in the browser, so the
 // build renders the words around it into the page.
-export function DeskScene() {
+// `still` is the still picture as a data URL: the build passes the file, and the browser passes what the
+// build wrote into the page, so the picture is in the page once and not in the script as well
+export function DeskScene({ still }: { still?: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const deskRef = useRef<DeskHandle | null>(null);
+  const stillRef = useRef<HTMLImageElement>(null);
   const [ready, setReady] = useState(false);
   const [phone, setPhone] = useState(false);
   const viaKey = useRef(false); // the last move came from the keyboard
@@ -325,7 +330,14 @@ export function DeskScene() {
     let cancelled = false;
     void import("@/scene/deskapp.js").then(({ startDesk }) => {
       if (cancelled) return;
-      deskRef.current = startDesk({ stage, backdrop: "white" });
+      deskRef.current = startDesk({
+        stage,
+        backdrop: "white",
+        // removed by hand, in the frame the canvas first shows the voxels, so the two never show together
+        onFirstFrame: () => {
+          if (stillRef.current) stillRef.current.hidden = true;
+        },
+      });
       setReady(true);
     });
     return () => {
@@ -420,6 +432,24 @@ export function DeskScene() {
       aria-label="Colby at a desk, in voxels"
       className="relative z-10 h-dvh overflow-hidden bg-[#ebe6de] text-[#2a2622]"
     >
+      {/* the scene's first frame as a still, in the page from the first paint. The opening move starts at a
+          fixed distance, centred, so the scene takes the same share of the viewport's height on every screen
+          and the still sits where the canvas will draw it. Reduced motion has no opening move, so no still */}
+      {still && (
+        <img
+          ref={stillRef}
+          data-still
+          src={still}
+          alt=""
+          decoding="sync"
+          style={{
+            top: `${STILL_BOX.top * 100}%`,
+            height: `${STILL_BOX.tall * 100}%`,
+            left: `calc(50% + ${STILL_BOX.left * 100}dvh)`,
+          }}
+          className="pointer-events-none absolute w-auto max-w-none motion-reduce:hidden"
+        />
+      )}
       <div
         ref={stageRef}
         className="desk-stage absolute inset-0 [&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"

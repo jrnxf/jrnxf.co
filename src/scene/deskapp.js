@@ -54,7 +54,7 @@ import { buildDesk } from "./voxel.js";
 // uncompressed, about 4 times larger), and the scene needs no second request after its code arrives
 import VOX_URL from "./jrnxf.vox?inline";
 
-export function startDesk({ stage, backdrop = "white" }) {
+export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const phone = () => innerWidth < 720;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -428,6 +428,7 @@ export function startDesk({ stage, backdrop = "white" }) {
   let raf = 0,
     visible = true,
     sim = 0,
+    started = false,
     lastNow = 0,
     swayOff = 0,
     swayClock = 0,
@@ -440,7 +441,10 @@ export function startDesk({ stage, backdrop = "white" }) {
     raf = 0;
     if (!visible) return;
     // motion runs on its own clock so a pause freezes the sway, typing, steam and clock together
-    const dt = lastNow ? now - lastNow : 0;
+    // the clock starts on the first frame that has the voxels, so that frame looks the same on every load:
+    // it is the frame the page's still picture shows (demos/still.ts)
+    const dt = lastNow && started ? now - lastNow : 0;
+    started ||= !!desk;
     sim += dt;
     lastNow = now;
     // the sway swings evenly around wherever the view rests: each time it starts, it starts from zero
@@ -475,6 +479,11 @@ export function startDesk({ stage, backdrop = "white" }) {
     place();
     desk?.update(sim, reduced);
     renderer.render(scene, cam);
+    // the first frame with the voxels in it: the still picture under the canvas goes in this same frame
+    if (desk && onFirstFrame) {
+      onFirstFrame();
+      onFirstFrame = null;
+    }
     raf = requestAnimationFrame(frame);
   }
   resize();
