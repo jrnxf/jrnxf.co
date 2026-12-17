@@ -16,9 +16,9 @@ encode() { # <in> <out> <crf> [filter]
 }
 
 if [ "$1" = drip ]; then
-  # the take is drip's scripts/record-demo.sh on a 2x Mac with the notch, changed to film a 720x405-point
-  # region (region_width and region_height) and to keep that whole region in demo.mp4, not the trim to the
-  # cards. So the clip is 1440x810: a 1920-wide cut would make the cards smaller on the monitor, not sharper.
+  # the take is drip's `scripts/record-demo.sh --frame 720x405` on a 2x Mac with the notch: a 720x405-point
+  # region kept whole in demo.mp4. So the clip is 1440x810: a 1920-wide cut would make the cards smaller on
+  # the monitor, not sharper.
   encode "${2:?the drip demo.mp4}" src/clips/drip.mp4 30 "fps=30"
   exit
 fi
