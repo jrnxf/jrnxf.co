@@ -239,6 +239,8 @@ export function startDesk({ stage, backdrop = "white" }) {
   }
   // fly from wherever the camera is now, so a second move during the first one carries on without a jump
   function flyTo(view) {
+    // the camera is in that view or on its way there already: a new move would cut the opening move short
+    if (PRESETS[view] === preset) return;
     if (reduced || !desk) return setView(view);
     startTween(poseSeen(), view, FLY_MS, speedNow());
   }
@@ -289,10 +291,16 @@ export function startDesk({ stage, backdrop = "white" }) {
     if (v.z < 1.001 && Math.abs(v.x) < 1e-3 && Math.abs(v.y) < 1e-3) cam.clearViewOffset();
     else cam.setViewOffset(w, h, v.x * w, v.y * h, w / v.z, h / v.z);
   }
+  let sized = "";
   function resize() {
     const w = stage.clientWidth,
       h = stage.clientHeight;
     if (!w || !h) return;
+    // a call with nothing changed does nothing. The observer always reports once when it starts, and Safari
+    // sends that report after the first frame is drawn: it would stop the opening move one frame in
+    const size = `${w} ${h} ${pixelRatio()}`;
+    if (size === sized) return;
+    sized = size;
     // re-read the pixel ratio so browser zoom (which changes it) redraws sharp
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(w, h, false);
