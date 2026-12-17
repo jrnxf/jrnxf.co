@@ -184,10 +184,13 @@ export function startDesk({ stage, backdrop = "white" }) {
     // computing the home cleared the window, so put it back
     applyView();
   }
-  // The opening move: the scene starts side on (D) and one slow eased move takes the camera to the
-  // zoomed-out over-the-shoulder view (B), where the sway takes over. Touching the scene cancels it.
-  let intro = null;
-  const INTRO_MS = 5000;
+  // Every camera move is one timed, eased tween: the opening move from side on (D) to over his shoulder (B),
+  // and each flyTo. The cubic ease-in-out starts and ends at rest, so the first frames creep instead of
+  // jumping, and the move takes the same time at any frame rate. Touching the scene cancels it where it is.
+  let tween = null;
+  const INTRO_MS = 5000,
+    FLY_MS = 900;
+  // the pose the camera is heading for, and the pose it is in right now
   const poseNow = () => ({
     th: goal.th,
     ph: goal.ph,
@@ -195,6 +198,16 @@ export function startDesk({ stage, backdrop = "white" }) {
     look: lookGoal.clone(),
     hx: home.x,
     hy: home.y,
+    z: 1,
+  });
+  const poseSeen = () => ({
+    th: sph.th,
+    ph: sph.ph,
+    r: sph.r,
+    look: look.clone(),
+    hx: v.x,
+    hy: v.y,
+    z: v.z,
   });
   function usePose(q) {
     sph.th = goal.th = q.th;
@@ -202,25 +215,47 @@ export function startDesk({ stage, backdrop = "white" }) {
     sph.r = goal.r = q.r;
     look.copy(q.look);
     lookGoal.copy(q.look);
-    g.z = v.z = 1;
+    g.z = v.z = q.z;
     g.x = v.x = q.hx;
     g.y = v.y = q.hy;
     applyView();
   }
-  function startIntro() {
-    if (reduced || intro) return;
-    setView("D");
-    const a = poseNow();
-    setView("B");
+  function startTween(a, view, ms) {
+    setView(view);
     const b = poseNow();
+    // turn the short way round: a drag can leave th any number of turns away
+    b.th = a.th + Math.atan2(Math.sin(b.th - a.th), Math.cos(b.th - a.th));
     usePose(a);
-    intro = { a, b, t0: null };
+    tween = { a, b, ms, t0: null };
   }
-  function stepIntro(now) {
-    intro.t0 ??= now;
-    const u = Math.min(1, (now - intro.t0) / INTRO_MS),
+  function startIntro() {
+    if (reduced) return;
+    setView("D");
+    startTween(poseNow(), "B", INTRO_MS);
+  }
+  // fly from wherever the camera is now, so a second move during the first one carries on without a jump
+  function flyTo(view) {
+    if (reduced || !desk) return setView(view);
+    startTween(poseSeen(), view, FLY_MS);
+  }
+  // stop the tween and let the camera ease on to its target, for when the target moves (a resize)
+  function settleTween() {
+    if (!tween) return;
+    const { b } = tween;
+    tween = null;
+    goal.th = b.th;
+    goal.ph = b.ph;
+    goal.r = b.r;
+    lookGoal.copy(b.look);
+    g.z = 1;
+    g.x = b.hx;
+    g.y = b.hy;
+  }
+  function stepTween(now) {
+    tween.t0 ??= now;
+    const u = Math.min(1, (now - tween.t0) / tween.ms),
       e = u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2;
-    const { a, b } = intro,
+    const { a, b } = tween,
       mix = (x, y) => x + (y - x) * e;
     usePose({
       th: mix(a.th, b.th),
@@ -229,14 +264,15 @@ export function startDesk({ stage, backdrop = "white" }) {
       look: a.look.clone().lerp(b.look, e),
       hx: mix(a.hx, b.hx),
       hy: mix(a.hy, b.hy),
+      z: mix(a.z, b.z),
     });
-    if (u === 1) intro = null;
+    if (u === 1) tween = null;
   }
   function setView(name) {
     const p = typeof name === "string" ? PRESETS[name] : name;
     if (!p) return;
     preset = p;
-    intro = null;
+    tween = null;
     goal.th = p.th;
     goal.ph = p.ph;
     lookGoal.set(...(p.look ?? [DESK_LOOK[0], autoY(), DESK_LOOK[2]]));
@@ -270,7 +306,7 @@ export function startDesk({ stage, backdrop = "white" }) {
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
     // a tall screen backs the camera off so the whole desk fits, and looks a little higher
-    intro = null;
+    settleTween();
     if (preset.r == null) {
       if (!preset.look) lookGoal.y = look.y = autoY();
       goal.r = sph.r = distance();
@@ -311,7 +347,7 @@ export function startDesk({ stage, backdrop = "white" }) {
     "wheel",
     (e) => {
       if (locked) return;
-      intro = null;
+      tween = null;
       e.preventDefault();
       // pinch on a trackpad arrives as ctrl+wheel with small deltas; a plain wheel needs a gentler step
       const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
@@ -326,7 +362,7 @@ export function startDesk({ stage, backdrop = "white" }) {
   };
   el.addEventListener("pointerdown", (e) => {
     if (locked) return;
-    intro = null;
+    tween = null;
     if (e.pointerType === "touch") {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       el.setPointerCapture(e.pointerId);
@@ -408,8 +444,8 @@ export function startDesk({ stage, backdrop = "white" }) {
     sim += dt;
     lastNow = now;
     // the sway swings evenly around wherever the view rests: each time it starts, it starts from zero
-    if (intro) stepIntro(now);
-    if (!intro && !reduced && !locked && preset.sway !== false && !drag && now - lastMove > 2500) {
+    if (tween) stepTween(now);
+    if (!tween && !reduced && !locked && preset.sway !== false && !drag && now - lastMove > 2500) {
       if (!swaying) {
         swaying = true;
         swayClock = 0;
@@ -470,7 +506,7 @@ export function startDesk({ stage, backdrop = "white" }) {
   return {
     destroy,
     // flies the camera to a pose ({ th, ph, r, look }), or home when none is given
-    flyTo: (pose) => setView(pose ? { sway: false, center: false, ...pose } : "B"),
+    flyTo: (pose) => flyTo(pose ? { sway: false, center: false, ...pose } : "B"),
     setScreen: (s) => {
       screen = s;
       desk?.setScreen(s);
