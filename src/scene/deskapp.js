@@ -340,7 +340,10 @@ export function startDesk({ stage, backdrop = "white" }) {
       ph: goal.ph,
       touch: e.pointerType !== "mouse",
     };
-    if (!drag.touch) el.setPointerCapture(e.pointerId);
+    if (!drag.touch) {
+      el.setPointerCapture(e.pointerId);
+      el.style.cursor = "grabbing";
+    }
   });
   el.addEventListener("pointermove", (e) => {
     lastMove = performance.now();
@@ -369,14 +372,14 @@ export function startDesk({ stage, backdrop = "white" }) {
     if (touches.size < 2) pinch = null;
     if (!touches.size) pinched = false;
   };
-  el.addEventListener("pointerup", (e) => {
+  // the hand closes while a mouse drag holds the scene, and opens again on release
+  const endDrag = (e) => {
     endTouch(e);
     drag = null;
-  });
-  el.addEventListener("pointercancel", (e) => {
-    endTouch(e);
-    drag = null;
-  });
+    if (!locked) el.style.cursor = "grab";
+  };
+  el.addEventListener("pointerup", endDrag);
+  el.addEventListener("pointercancel", endDrag);
   el.style.cursor = "grab";
 
   // ---------- loop ----------
