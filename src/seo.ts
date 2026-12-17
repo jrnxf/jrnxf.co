@@ -13,7 +13,7 @@ export const SITE = {
     url: "https://jrnxf.co/og.png",
     width: 1200,
     height: 630,
-    alt: "A voxel Colby at a desk, typing at a terminal, beside the jrnxf wordmark and the line fast tools, slow mornings",
+    alt: "A voxel Colby at a desk, typing at a terminal, beside the jrnxf wordmark, the name Colby Thomas and the place Vila Chã, PT",
   },
   twitter: "@jrn_xf",
   themeColor: "#ebe6de",

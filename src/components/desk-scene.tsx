@@ -4,6 +4,7 @@ import type { DeskHandle } from "@/scene/deskapp.js";
 import { markSVG } from "@/scene/mark.js";
 import { cn } from "@/lib/utils";
 import { playClip, preloadClips } from "@/lib/clips";
+import { Tagline } from "@/components/tagline";
 import { ABOUT_LINKS, GithubIcon, PROJECTS, StarIcon, pill, useStars } from "@/components/projects";
 
 const MARK = markSVG();
@@ -437,11 +438,7 @@ export function DeskScene() {
             dangerouslySetInnerHTML={{ __html: MARK }}
           />
         </h1>
-        <p className="mt-2.5 font-['Fraunces',serif] text-base font-light leading-[1.35] text-[rgba(42,38,34,0.9)] sm:text-[clamp(17px,2vw,21px)]">
-          fast tools, slow mornings
-          <br />
-          vila chã, portugal
-        </p>
+        <Tagline start={ready} />
       </div>
 
       {/* the projects as plain text for screen readers and crawlers, which never open the projects view */}
