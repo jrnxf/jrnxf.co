@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 
 const NAME = "Colby Thomas";
 const PLACE = "Vila Chã, PT";
@@ -28,8 +28,8 @@ const clock = new Intl.DateTimeFormat("en-GB", {
 
 // Changes el's text to `to`, letter by letter from the left: each letter shows random glyphs for a moment, then
 // locks in. The text is mono, so the line never changes width while it runs. Returns a function that stops it.
-function decode(el: HTMLElement, to: string, fromBlank = false) {
-  const from = fromBlank ? "" : (el.textContent ?? "");
+function decode(el: HTMLElement, to: string) {
+  const from = el.textContent ?? "";
   const n = Math.max(from.length, to.length);
   const start = performance.now();
   let frame = 0;
@@ -42,8 +42,7 @@ function decode(el: HTMLElement, to: string, fromBlank = false) {
       if (c === " " || t > i * 22 + 260) text += c;
       else {
         done = false;
-        text +=
-          t < i * 22 && !fromBlank ? (from[i] ?? " ") : GLYPHS[(Math.random() * GLYPHS.length) | 0];
+        text += t < i * 22 ? (from[i] ?? " ") : GLYPHS[(Math.random() * GLYPHS.length) | 0];
       }
     }
     el.textContent = text;
@@ -55,19 +54,11 @@ function decode(el: HTMLElement, to: string, fromBlank = false) {
 }
 
 // The two lines under the wordmark: the name, and a line that cycles through the place, the time in Portugal
-// and the weather there. Both decode in once `start` turns true, or after 2.5 s in case the scene never loads.
+// and the weather there. Both show as plain text on load. Only the second line decodes, each time its fact changes.
 // The lines are aria-hidden: screen readers get the plain text instead of the glyph noise.
-export function Tagline({ start }: { start: boolean }) {
-  const nameRef = useRef<HTMLSpanElement>(null);
+export function Tagline() {
   const factRef = useRef<HTMLSpanElement>(null);
   const weather = useRef<string | null>(null);
-  const [go, setGo] = useState(false);
-
-  useEffect(() => {
-    if (start) return setGo(true);
-    const t = setTimeout(() => setGo(true), 2500);
-    return () => clearTimeout(t);
-  }, [start]);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -83,19 +74,15 @@ export function Tagline({ start }: { start: boolean }) {
   }, []);
 
   useEffect(() => {
-    const name = nameRef.current;
     const fact = factRef.current;
-    if (!go || !name || !fact) return;
+    if (!fact) return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const stops = new Map<HTMLElement, () => void>();
-    const show = (el: HTMLElement, text: string, fromBlank = false) => {
-      stops.get(el)?.();
-      if (still) el.textContent = text;
-      else stops.set(el, decode(el, text, fromBlank));
-      el.style.visibility = "visible";
+    let stop = () => {};
+    const show = (text: string) => {
+      stop();
+      if (still) fact.textContent = text;
+      else stop = decode(fact, text);
     };
-    show(name, NAME, true);
-    const late = setTimeout(() => show(fact, PLACE, true), 90);
 
     const facts = [() => PLACE, () => clock.format(new Date()), () => weather.current];
     let i = 0;
@@ -104,24 +91,21 @@ export function Tagline({ start }: { start: boolean }) {
       for (let k = 0; k < facts.length; k++) {
         i = (i + 1) % facts.length;
         const text = facts[i]();
-        if (text) return show(fact, text);
+        if (text) return show(text);
       }
     };
     const cycle = setInterval(next, HOLD);
     return () => {
-      clearTimeout(late);
       clearInterval(cycle);
-      stops.forEach((stop) => stop());
-      stops.clear();
+      stop();
     };
-  }, [go]);
+  }, []);
 
-  // the lines stay hidden until they decode in, so the words never show and then scramble
-  const line = "block min-h-[1.7em] whitespace-pre [visibility:hidden]";
+  const line = "block min-h-[1.7em] whitespace-pre";
   return (
     <p className="mt-3 font-mono text-[11px] uppercase leading-[1.7] tracking-[0.08em] text-[rgba(42,38,34,0.55)]">
       <span className="sr-only">Colby Thomas, Vila Chã, Portugal</span>
-      <span aria-hidden="true" ref={nameRef} className={line}>
+      <span aria-hidden="true" className={line}>
         {NAME}
       </span>
       <span aria-hidden="true" ref={factRef} className={line}>
