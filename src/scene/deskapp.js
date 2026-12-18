@@ -74,17 +74,17 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   // the canvas owns touch gestures: one finger turns the room, two fingers zoom it
   renderer.domElement.style.touchAction = "none";
   const scene = new THREE.Scene();
-  // the voxels decode from the data URL; until they do the stage stays empty
+  // the voxels decode from the data URL, straight from its base64 rather than through fetch, which a page's
+  // content security policy can refuse for a data: URL. They decode after this function returns, since the
+  // camera code below must exist first; until then the stage stays empty
   let desk = null,
     dead = false,
     screen = null;
-  fetch(VOX_URL)
-    .then((r) => {
-      if (!r.ok) throw new Error(`jrnxf.vox: ${r.status}`);
-      return r.arrayBuffer();
-    })
-    .then((buf) => {
+  Promise.resolve()
+    .then(() => {
       if (dead) return;
+      const bin = atob(VOX_URL.slice(VOX_URL.indexOf(",") + 1));
+      const buf = Uint8Array.from(bin, (c) => c.charCodeAt(0)).buffer;
       desk = buildDesk(THREE, buf, { shadows: true, backdrop, screenScale: screenScale() });
       scene.add(desk.root);
       if (screen) desk.setScreen(screen);
