@@ -443,9 +443,9 @@ export function DeskScene({ still }: { still?: string }) {
           alt=""
           decoding="sync"
           style={{
-            top: `${STILL_BOX.top * 100}%`,
-            height: `${STILL_BOX.tall * 100}%`,
-            left: `calc(50% + ${STILL_BOX.left * 100}dvh)`,
+            top: `${STILL_BOX.top * 100}svh`,
+            height: `${STILL_BOX.tall * 100}svh`,
+            left: `calc(50% + ${STILL_BOX.left * 100}svh)`,
           }}
           className="pointer-events-none absolute w-auto max-w-none motion-reduce:hidden"
         />

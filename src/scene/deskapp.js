@@ -236,6 +236,7 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     if (reduced) return;
     setView("D");
     startTween(poseNow(), "B", INTRO_MS);
+    tween.intro = true;
   }
   // fly from wherever the camera is now, so a second move during the first one carries on without a jump
   function flyTo(view) {
@@ -305,6 +306,17 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+    // the opening move carries on through a resize, from the same moment, between the two views as they
+    // are at the new size. A phone browser resizes the page as it settles its toolbars, about a second in
+    if (tween?.intro) {
+      const { t0 } = tween;
+      startIntro();
+      tween.t0 = t0;
+      if (t0 != null) stepTween(lastNow);
+      draw();
+      return;
+    }
     // a tall screen backs the camera off so the whole desk fits, and looks a little higher
     settleTween();
     if (preset.r == null) {
@@ -318,6 +330,14 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       g.y = v.y = home.y;
     }
     applyView();
+    draw();
+  }
+  // a new size clears the canvas, and the next frame comes after the browser paints: draw now, so no
+  // empty frame shows
+  function draw() {
+    if (!desk) return;
+    place();
+    renderer.render(scene, cam);
   }
   const ro = new ResizeObserver(resize);
   addEventListener("resize", resize);
