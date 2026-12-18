@@ -460,6 +460,11 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   function frame(now) {
     raf = 0;
     if (!visible) return;
+    // the frame fits itself to the stage's size before it draws. WebKit reports a new size to the observer only
+    // after it paints, and the window's resize event can come later still. Without this, a frame drawn in that gap
+    // gets its aspect from the new size (setViewOffset sets it) but keeps a window offset worked out for the old
+    // one: on a phone reload the first frame of the opening move sat 7 px off the still picture
+    resize();
     // motion runs on its own clock so a pause freezes the sway, typing, steam and clock together
     // the clock starts on the first frame that has the voxels, so that frame looks the same on every load:
     // it is the frame the page's still picture shows (demos/still.ts)
