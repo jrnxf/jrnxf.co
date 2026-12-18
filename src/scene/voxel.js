@@ -315,7 +315,7 @@ export function buildDesk(
   // the monitor's plane is derived from the screen face of its voxels, inset inside the bezel, filling the face down to the chin
   const monFace = frontFace(voxels, ...MONITOR_BOX),
     monRect = screenRect(monFace, MONITOR_INSET, undefined, MONITOR_BOTTOM);
-  // the monitor's canvas is sized to how large the screen shows, so a project clip stays sharp up close
+  // the monitor's canvas is sized to how large the screen shows, so the picker's small type stays sharp up close
   const mon = canvasPlane(THREE, 640 * screenScale, 360 * screenScale, monRect.w, monRect.h);
   mon.mesh.position.set((monRect.x0 + monRect.x1) / 2, monRect.y0 + monRect.h / 2, monRect.z);
   root.add(mon.mesh);
@@ -472,7 +472,8 @@ export function buildDesk(
   // is see-through, so the monitor and the clock would flash the page's light background
   let frames = 0,
     lastDraw = -Infinity,
-    lastClipTime = -1,
+    lastScreen = -Infinity,
+    dirty = true,
     screen = null,
     swapAt = -Infinity;
   // the picture the screen showed before the last swap, faded out over the new one
@@ -520,13 +521,15 @@ export function buildDesk(
       head.position.x = Math.sin(now / 4200) * 0.18;
       blink(now);
     }
-    // the desk's terminals repaint about 15 times a second. A project clip repaints on each new frame of the
-    // video instead, so it plays at its own frame rate. Every frame of a swap repaints, for the crossfade
-    const clip = screen?.video,
-      swap = Math.min(1, (performance.now() - swapAt) / SWAP_MS);
-    const fresh = swap < 1 || (clip ? clip.currentTime !== lastClipTime : now - lastDraw > 66);
+    // the desk's terminals repaint about 15 times a second, the picker about 30 (its logo turns, its caret
+    // blinks), and every frame of a swap, for the crossfade. now is the scene's own motion clock, which stops
+    // while the scene is off screen; the crossfade runs on the page clock
+    const swap = Math.min(1, (performance.now() - swapAt) / SWAP_MS);
+    // Under reduced motion nothing on the picker moves, so it repaints only when its state changes
+    const fresh = dirty || (!(reduced && screen) && now - lastScreen > (screen ? 33 : 66));
     if (fresh) {
-      lastClipTime = clip ? clip.currentTime : -1;
+      lastScreen = now;
+      dirty = swap < 1;
       mon.ctx.setTransform(screenScale, 0, 0, screenScale, 0, 0);
       paintTerminals(mon.ctx, reduced ? 6 : now / 1000, screen);
       if (swap < 1) {
@@ -551,14 +554,20 @@ export function buildDesk(
     root,
     update,
     framing,
+    // the screen fades in when the picker comes up; a change to it after that repaints at once, with no fade
     setScreen: (s) => {
-      // keep what shows now (mid-swap, the blend) to fade out over the new picture
-      beforeCtx.clearRect(0, 0, before.width, before.height);
-      beforeCtx.drawImage(mon.canvas, 0, 0);
-      swapAt = performance.now();
+      // the picker sends a new state at each key: only a swap between the desk and the picker crossfades.
+      // Keep what shows now (mid-swap, the blend) to fade out over the new picture
+      if (!s !== !screen) {
+        beforeCtx.clearRect(0, 0, before.width, before.height);
+        beforeCtx.drawImage(mon.canvas, 0, 0);
+        swapAt = performance.now();
+      }
       screen = s;
-      lastDraw = -Infinity;
+      dirty = true;
     },
+    // the monitor's plane, for finding where a pointer lands on the screen
+    screenMesh: mon.mesh,
   };
 }
 

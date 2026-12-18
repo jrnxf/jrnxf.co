@@ -3,6 +3,7 @@
 import {
   BoxGeometry,
   CanvasTexture,
+  CatmullRomCurve3,
   Color,
   DirectionalLight,
   Group,
@@ -18,8 +19,10 @@ import {
   PCFSoftShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
+  Raycaster,
   Scene,
   ShadowMaterial,
+  Vector2,
   Vector3,
   WebGLRenderer,
   sRGBEncoding,
@@ -50,6 +53,7 @@ const THREE = {
   sRGBEncoding,
 };
 import { buildDesk } from "./voxel.js";
+import { hitPicker } from "./picker.js";
 // the voxels ride inside this chunk as a data URL: the CDN compresses the chunk (a .vox file alone goes out
 // uncompressed, about 4 times larger), and the scene needs no second request after its code arrives
 import VOX_URL from "./jrnxf.vox?inline";
@@ -60,10 +64,10 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setClearColor(0x000000, 0);
   const pixelRatio = () => Math.min(devicePixelRatio || 1, phone() ? 1.5 : 2);
-  // the monitor's canvas size, picked once at load. In the projects view the screen spans about 52-60% of the
-  // canvas's width in device pixels (measured at 1920x1080@1x, 1440x900@2x, 1728x1117@2x and 2560x1440@2x). Past
-  // 2500 device pixels the screen is over about 1300 pixels wide, more than a 1280x720 canvas holds, so it gets
-  // 1920x1080 to match the 1920-wide clips. Phones and small windows stay at 1280x720.
+  // the monitor's canvas size, picked once at load. In the projects view the screen spans about 60% of the
+  // canvas's width in device pixels (20 of the 34 units the camera frames). Past 2500 device pixels the screen
+  // is over about 1500 pixels wide, more than a 1280x720 canvas holds, so it gets 1920x1080 and the picker's
+  // type stays sharp. Phones and small windows stay at 1280x720.
   const screenScale = () => (innerWidth * pixelRatio() > 2500 ? 3 : 2);
   renderer.setPixelRatio(pixelRatio());
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -74,17 +78,17 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   // the canvas owns touch gestures: one finger turns the room, two fingers zoom it
   renderer.domElement.style.touchAction = "none";
   const scene = new THREE.Scene();
-  // the voxels decode from the data URL; until they do the stage stays empty
+  // the voxels decode from the data URL, straight from its base64 rather than through fetch, which a page's
+  // content security policy can refuse for a data: URL. They decode after this function returns, since the
+  // camera code below must exist first; until then the stage stays empty
   let desk = null,
     dead = false,
     screen = null;
-  fetch(VOX_URL)
-    .then((r) => {
-      if (!r.ok) throw new Error(`jrnxf.vox: ${r.status}`);
-      return r.arrayBuffer();
-    })
-    .then((buf) => {
+  Promise.resolve()
+    .then(() => {
       if (dead) return;
+      const bin = atob(VOX_URL.slice(VOX_URL.indexOf(",") + 1));
+      const buf = Uint8Array.from(bin, (c) => c.charCodeAt(0)).buffer;
       desk = buildDesk(THREE, buf, { shadows: true, backdrop, screenScale: screenScale() });
       scene.add(desk.root);
       if (screen) desk.setScreen(screen);
@@ -112,7 +116,10 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   const look = new THREE.Vector3(...DESK_LOOK),
     lookGoal = look.clone();
   const fit = 0.8;
-  const cam = new THREE.PerspectiveCamera(32, 1, 1, 1800);
+  const FOV = 32;
+  const cam = new THREE.PerspectiveCamera(FOV, 1, 1, 1800);
+  // a pose may ask for a wider lens, so the camera can sit close and still take in the whole monitor
+  let fovGoal = FOV;
   const LIM = { ph: [0.7, 1.55] };
   const aspect = () => stage.clientWidth / stage.clientHeight;
   // a tall screen backs the camera off so the whole desk fits, and looks a little higher
@@ -130,6 +137,10 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   // where the voxels land on screen (as -1..1 extents) from the pose the camera is heading for at distance r, with no window
   function measure(r) {
     cam.clearViewOffset();
+    // the camera may still be easing out of a wide lens, so measure with the lens it is heading for
+    const fov = cam.fov;
+    cam.fov = fovGoal;
+    cam.updateProjectionMatrix();
     const { th, ph } = goal;
     cam.position.set(
       lookGoal.x + r * Math.sin(ph) * Math.sin(th),
@@ -149,6 +160,8 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       ndc[1][0] = Math.min(ndc[1][0], corner.y);
       ndc[1][1] = Math.max(ndc[1][1], corner.y);
     }
+    cam.fov = fov;
+    cam.updateProjectionMatrix();
     return ndc;
   }
   // the distance at which the whole scene fits with a margin: perspective is close to 1/r, so a few corrections settle it
@@ -189,14 +202,23 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   // jumping, and the move takes the same time at any frame rate. A move that starts during another one
   // keeps the speed the camera has, and turns it toward the new target, so nothing stops dead. Touching
   // the scene cancels it where it is.
-  // A pose is a flat list: [th, ph, r, look x, look y, look z, window x, window y, zoom]
+  // A pose is a flat list: [th, ph, r, look x, look y, look z, window x, window y, zoom, lens]
   let tween = null;
   const INTRO_MS = 5000,
     FLY_MS = 900;
   // the pose the camera is heading for, and the pose it is in right now
-  const poseNow = () => [goal.th, goal.ph, goal.r, ...lookGoal.toArray(), home.x, home.y, 1];
-  const poseSeen = () => [sph.th, sph.ph, sph.r, ...look.toArray(), v.x, v.y, v.z];
-  function usePose([th, ph, r, lx, ly, lz, hx, hy, z]) {
+  const poseNow = () => [
+    goal.th,
+    goal.ph,
+    goal.r,
+    ...lookGoal.toArray(),
+    home.x,
+    home.y,
+    1,
+    fovGoal,
+  ];
+  const poseSeen = () => [sph.th, sph.ph, sph.r, ...look.toArray(), v.x, v.y, v.z, cam.fov];
+  function usePose([th, ph, r, lx, ly, lz, hx, hy, z, fov]) {
     sph.th = goal.th = th;
     sph.ph = goal.ph = ph;
     sph.r = goal.r = r;
@@ -205,17 +227,22 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     g.z = v.z = z;
     g.x = v.x = hx;
     g.y = v.y = hy;
+    cam.fov = fov;
+    cam.updateProjectionMatrix();
     applyView();
   }
   // the ease, its slope, and the Hermite curve that adds a start speed m0 and still ends at rest
   const inOut = (u) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2),
     inOutSlope = (u) => (u < 0.5 ? 12 * u ** 2 : 12 * (1 - u) ** 2),
     h10 = (u) => u ** 3 - 2 * u ** 2 + u,
-    h10Slope = (u) => 3 * u ** 2 - 4 * u + 1;
+    h10Slope = (u) => 3 * u ** 2 - 4 * u + 1,
+    // a trip's sine ease leaves at once, where the cubic one sits still for its first quarter
+    sine = (u) => 0.5 - Math.cos(Math.PI * u) / 2;
   const progress = (t, now) => (t.t0 == null ? 0 : Math.min(1, (now - t.t0) / t.ms));
   // how fast each part of the pose moves now, per millisecond
   function speedNow() {
-    if (!tween) return null;
+    // a trip's camera rides its curve, not the straight mix of poses this measures
+    if (!tween || tween.curve) return null;
     const { a, b, m0, ms } = tween,
       u = progress(tween, performance.now());
     if (u === 1) return null;
@@ -238,12 +265,35 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     startTween(poseNow(), "B", INTRO_MS);
     tween.intro = true;
   }
+  // where a pose puts the camera
+  const camAt = ([th, ph, r, lx, ly, lz]) =>
+    new THREE.Vector3(
+      lx + r * Math.sin(ph) * Math.sin(th),
+      ly + r * Math.cos(ph),
+      lz + r * Math.sin(ph) * Math.cos(th),
+    );
+  // A trip flies the camera along a curve through world-space waypoints (a pose's `via`), so it can go
+  // around the sitter rather than through him. The way back retraces the last trip's waypoints.
+  let lastVia = null;
+  const TRIP_MS = 1600;
   // fly from wherever the camera is now, so a second move during the first one carries on without a jump
   function flyTo(view) {
     // the camera is in that view or on its way there already: a new move would cut the opening move short
     if (PRESETS[view] === preset) return;
+    const p = typeof view === "string" ? PRESETS[view] : view;
+    const via = p?.via ?? (lastVia && [...lastVia].reverse());
+    lastVia = p?.via ?? null;
     if (reduced || !desk) return setView(view);
     startTween(poseSeen(), view, FLY_MS, speedNow());
+    // a short hop (another framing of the monitor) eases straight there
+    const from = camAt(tween.a),
+      to = camAt(tween.b);
+    if (!via?.length || from.distanceTo(to) <= 8) return;
+    // a Catmull-Rom curve, sampled by arc length so the speed follows the ease, not the waypoint spacing
+    const pts = [from, ...via.map((w) => new THREE.Vector3(...w)), to];
+    tween.curve = new CatmullRomCurve3(pts, false, "centripetal");
+    tween.ms = TRIP_MS;
+    tween.m0.fill(0);
   }
   // stop the tween and let the camera ease on to its target, for when the target moves (a resize)
   function settleTween() {
@@ -256,11 +306,18 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
   }
   function stepTween(now) {
     tween.t0 ??= now;
-    const { a, b, m0 } = tween,
+    const { a, b, m0, curve } = tween,
       u = progress(tween, now),
-      e = inOut(u),
+      e = curve ? sine(u) : inOut(u),
       h = h10(u);
-    usePose(a.map((x, i) => x + (b[i] - x) * e + m0[i] * h));
+    const q = a.map((x, i) => x + (b[i] - x) * e + m0[i] * h);
+    // on a trip the camera rides the curve: th, ph and r follow from where it is and where it looks
+    if (curve) {
+      const d = curve.getPointAt(e).sub(new THREE.Vector3(q[3], q[4], q[5])),
+        r = d.length();
+      q.splice(0, 3, Math.atan2(d.x, d.z), Math.acos(clamp(d.y / r, [-1, 1])), r);
+    }
+    usePose(u === 1 ? b : q);
     if (u === 1) tween = null;
   }
   function setView(name) {
@@ -270,6 +327,7 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     tween = null;
     goal.th = p.th;
     goal.ph = p.ph;
+    fovGoal = p.fov ?? FOV;
     lookGoal.set(...(p.look ?? [DESK_LOOK[0], autoY(), DESK_LOOK[2]]));
     goal.r = distance();
     g.z = 1;
@@ -307,6 +365,7 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
+    if (preset.refit) preset = { ...preset, ...preset.refit(w / h) };
     // the opening move carries on through a resize, from the same moment, between the two views as they
     // are at the new size. A phone browser resizes the page as it settles its toolbars, about a second in
     if (tween?.intro) {
@@ -317,11 +376,28 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       draw();
       return;
     }
+    // a trip flies on through a resize (opening the projects view can nudge the stage's size), to where its
+    // view sits at the new size: its end moves, and the curve's end with it
+    if (tween?.curve) {
+      const trip = tween;
+      setView(preset);
+      tween = trip;
+      const b = poseNow();
+      b[0] = trip.a[0] + Math.atan2(Math.sin(b[0] - trip.a[0]), Math.cos(b[0] - trip.a[0]));
+      trip.b = b;
+      trip.curve.points[trip.curve.points.length - 1] = camAt(b);
+      trip.curve.updateArcLengths();
+      draw();
+      return;
+    }
     // a tall screen backs the camera off so the whole desk fits, and looks a little higher
     settleTween();
     if (preset.r == null) {
       if (!preset.look) lookGoal.y = look.y = autoY();
       goal.r = sph.r = distance();
+    } else if (preset.refit) {
+      goal.r = preset.r;
+      fovGoal = preset.fov;
     }
     cam.updateProjectionMatrix();
     computeHome();
@@ -440,6 +516,27 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     if (!locked) el.style.cursor = "grab";
   };
   el.addEventListener("pointerup", endDrag);
+  // what a pointer at (cx, cy) on the page is over on the monitor: a row or a link of the picker, the screen
+  // itself, or nothing when it misses the screen
+  const ray = new Raycaster(),
+    ndc = new Vector2();
+  function screenHit(cx, cy) {
+    if (!desk) return null;
+    const r = el.getBoundingClientRect();
+    ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    cam.updateMatrixWorld();
+    ray.setFromCamera(ndc, cam);
+    const [at] = ray.intersectObject(desk.screenMesh);
+    if (!at?.uv) return null;
+    // anything solid in front of the screen (his head, from over his shoulder) takes the pointer instead
+    ray.far = at.distance - 0.05;
+    const hidden = ray
+      .intersectObject(desk.root, true)
+      .some((h) => h.object !== desk.screenMesh && !h.object.material.transparent);
+    ray.far = Infinity;
+    if (hidden) return null;
+    return hitPicker(at.uv.x * 640, (1 - at.uv.y) * 360) ?? { kind: "screen" };
+  }
   el.addEventListener("pointercancel", endDrag);
   el.style.cursor = "grab";
 
@@ -486,6 +583,10 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     sph.th = ease(sph.th, goal.th, 0.0004);
     sph.ph = ease(sph.ph, goal.ph, 0.0004);
     look.lerp(lookGoal, k);
+    if (!tween && Math.abs(cam.fov - fovGoal) > 0.01) {
+      cam.fov = Math.abs(cam.fov - fovGoal) < 0.02 ? fovGoal : cam.fov + (fovGoal - cam.fov) * k;
+      cam.updateProjectionMatrix();
+    }
     const zk = reduced ? 1 : 0.18,
       moved =
         Math.abs(g.z - v.z) > 1e-4 || Math.abs(g.x - v.x) > 1e-4 || Math.abs(g.y - v.y) > 1e-4;
@@ -540,6 +641,7 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       screen = s;
       desk?.setScreen(s);
     },
+    screenHit,
     setLocked: (v) => {
       locked = v;
       el.style.touchAction = v ? "pan-y" : "none";
