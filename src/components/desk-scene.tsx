@@ -509,13 +509,16 @@ export function DeskScene({ still }: { still?: string }) {
     return () => removeEventListener("wheel", onWheel);
   });
 
-  // a click on a row opens it, a click on a link follows it
+  // a click on a row picks it, a double click opens it, a click on a link follows it. The card view has its
+  // own arrows and links, so there the monitor takes no clicks
   const hitAt = (e: MouseEvent): ScreenHit | null =>
-    open ? (deskRef.current?.screenHit(e.clientX, e.clientY) ?? null) : null;
+    open && !card ? (deskRef.current?.screenHit(e.clientX, e.clientY) ?? null) : null;
   const onStageClick = (e: MouseEvent) => {
     const hit = hitAt(e);
-    if (hit?.kind === "row") picker.accept(hit.index);
-    else if (hit?.kind === "link") window.open(hit.href, "_blank", "noopener");
+    if (hit?.kind === "row") {
+      if (e.detail >= 2 && hit.index === picker.cursor) picker.accept(hit.index);
+      else picker.select(hit.index);
+    } else if (hit?.kind === "link") window.open(hit.href, "_blank", "noopener");
   };
   const onStageMove = (e: PointerEvent) => {
     if (!open || e.pointerType !== "mouse") return;
@@ -644,7 +647,7 @@ export function DeskScene({ still }: { still?: string }) {
               ← back to the desk
             </button>
             <span aria-hidden="true" className={cn("font-mono text-xs", muted)}>
-              type to filter · click a row
+              type to filter · enter or double-click opens
             </span>
           </div>
         ))}

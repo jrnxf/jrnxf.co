@@ -521,7 +521,7 @@ export function buildDesk(
       head.position.x = Math.sin(now / 4200) * 0.18;
       blink(now);
     }
-    // the desk's terminals repaint about 15 times a second, the picker about 30 (its caret
+    // the desk's terminals repaint about 15 times a second, the picker about 30 (its logo turns, its caret
     // blinks), and every frame of a swap, for the crossfade. now is the scene's own motion clock, which stops
     // while the scene is off screen; the crossfade runs on the page clock
     const swap = Math.min(1, (performance.now() - swapAt) / SWAP_MS);
