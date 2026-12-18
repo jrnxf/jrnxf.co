@@ -44,6 +44,8 @@ export interface DeskHandle {
     fov?: number;
     /** world-space waypoints the camera flies through on its way; the next view flies back through them */
     via?: [number, number, number][];
+    /** the distance and lens for a window of this aspect, applied again at each resize */
+    refit?: (aspect: number) => { r: number; fov: number };
   }): void;
   /** shows the projects picker on the monitor instead of the terminals; null brings the terminals back */
   setScreen(screen: { view: PickerView } | null): void;

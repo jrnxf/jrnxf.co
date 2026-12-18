@@ -473,6 +473,7 @@ export function buildDesk(
   let frames = 0,
     lastDraw = -Infinity,
     lastScreen = -Infinity,
+    dirty = true,
     screen = null,
     swapAt = -Infinity;
   // the picture the screen showed before the last swap, faded out over the new one
@@ -520,14 +521,15 @@ export function buildDesk(
       head.position.x = Math.sin(now / 4200) * 0.18;
       blink(now);
     }
-    // the desk's terminals repaint about 15 times a second, the picker about 30 (its logo turns, its caret
+    // the desk's terminals repaint about 15 times a second, the picker about 30 (its caret
     // blinks), and every frame of a swap, for the crossfade. now is the scene's own motion clock, which stops
     // while the scene is off screen; the crossfade runs on the page clock
     const swap = Math.min(1, (performance.now() - swapAt) / SWAP_MS);
     // Under reduced motion nothing on the picker moves, so it repaints only when its state changes
-    const fresh = swap < 1 || now - lastScreen > (screen ? (reduced ? Infinity : 33) : 66);
+    const fresh = dirty || (!(reduced && screen) && now - lastScreen > (screen ? 33 : 66));
     if (fresh) {
       lastScreen = now;
+      dirty = swap < 1;
       mon.ctx.setTransform(screenScale, 0, 0, screenScale, 0, 0);
       paintTerminals(mon.ctx, reduced ? 6 : now / 1000, screen);
       if (swap < 1) {
@@ -562,7 +564,7 @@ export function buildDesk(
         swapAt = performance.now();
       }
       screen = s;
-      lastScreen = -Infinity;
+      dirty = true;
     },
     // the monitor's plane, for finding where a pointer lands on the screen
     screenMesh: mon.mesh,

@@ -1,12 +1,10 @@
 // The projects view on the monitor: an fzf-style picker in a terminal window. The list sits on the left and
 // draws from the bottom up, the best match next to the prompt, as fzf does. The preview pane on the right
-// shows the project under the cursor: its voxel logo, a README-like blurb, how to install it and its links.
+// shows the project under the cursor: its name, a README-like blurb, how to install it and its links.
 //
 // The state lives in the page (desk-scene.tsx); this module only paints it, on the 640x360 layout the
 // terminals use. While it paints, it notes where each row and link landed, so a click on the monitor can be
 // matched to what is under it (hitPicker).
-
-import { paintLogo } from "./logos.js";
 
 const MONO = "Geist Mono, ui-monospace, monospace";
 const W = 640,
@@ -179,7 +177,7 @@ function list(x, v, t, cw) {
   }
 }
 
-function preview(x, v, t) {
+function preview(x, v) {
   const top = TOP + 2;
   x.strokeStyle = T.pane;
   x.lineWidth = 1;
@@ -200,11 +198,8 @@ function preview(x, v, t) {
   }
   const x0 = PANE_X0 + 16,
     width = PANE_X1 - 16 - x0;
-  // the logo turns slowly back and forth, so its depth reads
-  const size = 84;
-  paintLogo(x, p.name, x0 - 4, top + 12, size, 0.45 + 0.6 * Math.sin(t * 0.9));
-  const hx = x0 + size + 10;
-  let y = top + 12 + size / 2 - 14;
+  const hx = x0;
+  let y = top + 30;
   x.font = font(20, true);
   x.fillStyle = T.fg;
   x.fillText(p.name, hx, y);
@@ -222,7 +217,7 @@ function preview(x, v, t) {
   y += LH;
   runs(x, [[`pushed ${p.pushed}`, T.comment]], hx, y);
 
-  y = top + 12 + size + 14;
+  y += LH + 10;
   x.font = font(FONT);
   for (const line of wrap(x, p.blurb, width)) {
     runs(x, [[line, T.fg]], x0, y);
@@ -261,7 +256,7 @@ function preview(x, v, t) {
 }
 
 // v: { query, caret, flash, cursor, total, rows: [{ name, lang, stars, positions }], hover,
-//      project: { name, lang, stars, pushed, blurb, install, links } | null }; t is seconds, for the blink and sway
+//      project: { name, lang, stars, pushed, blurb, install, links } | null }; t is seconds, for the blink
 export function paintPicker(x, v, t) {
   hits = [];
   x.fillStyle = T.bg;
@@ -271,5 +266,5 @@ export function paintPicker(x, v, t) {
   x.font = font(FONT);
   const cw = x.measureText("M").width;
   list(x, v, t, cw);
-  preview(x, v, t);
+  preview(x, v);
 }

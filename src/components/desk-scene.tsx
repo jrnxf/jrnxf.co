@@ -35,17 +35,21 @@ function monitorPose(aspect: number, card: boolean) {
     const [FOV, w, h, y] = [80, 34, 21, 21];
     // the camera must stay in the pocket of air under his chin, in front of his chest (its z at most 18.3,
     // so r at most 12.5), so a narrow window widens the lens rather than backing off into him
-    const need = (t: number) => Math.max(w / (2 * t * aspect), h / (2 * t));
-    const r = Math.min(need(Math.tan((FOV / 2) * (Math.PI / 180))), 12.5);
-    const fov = Math.max(
-      FOV,
-      (2 * Math.atan(Math.max(w / (2 * r * aspect), h / (2 * r))) * 180) / Math.PI,
-    );
+    // the scene refits it at each resize
+    const refit = (aspect: number) => {
+      const need = (t: number) => Math.max(w / (2 * t * aspect), h / (2 * t));
+      const r = Math.min(need(Math.tan((FOV / 2) * (Math.PI / 180))), 12.5);
+      const fov = Math.max(
+        FOV,
+        (2 * Math.atan(Math.max(w / (2 * r * aspect), h / (2 * r))) * 180) / Math.PI,
+      );
+      return { r, fov };
+    };
     return {
       th: 0,
       ph: Math.PI / 2,
-      r,
-      fov,
+      ...refit(aspect),
+      refit,
       look: [31, y, 5.8] as [number, number, number],
       // around his right side and in front of his face, never through him: each point clears every voxel
       // by at least 1.2 units, checked against the model
@@ -177,6 +181,18 @@ function onPickerKey(e: KeyboardEvent, p: Picker, close: () => void) {
   const f = act[e.key];
   if (f) f();
   else if (e.key.length === 1) p.setQuery(q.slice(0, c) + e.key + q.slice(c), c + 1);
+  else return false;
+  return true;
+}
+
+// the card has no prompt: the arrows step through the projects and esc leaves
+function onCardKey(e: KeyboardEvent, p: Picker, close: () => void) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  const step = (
+    { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>
+  )[e.key];
+  if (step) p.move(step);
+  else if (e.key === "Escape") close();
   else return false;
   return true;
 }
@@ -424,6 +440,10 @@ export function DeskScene({ still }: { still?: string }) {
     return () => removeEventListener("resize", onResize);
   }, []);
   const close = () => setOpen(false);
+  // the card shows no prompt, so a query typed on the monitor goes when the card takes over
+  useEffect(() => {
+    if (card) picker.setQuery("");
+  }, [card]);
 
   // the camera leans in on the monitor while the picker is up, and the scene stops taking drags and zoom
   useEffect(() => {
@@ -465,7 +485,7 @@ export function DeskScene({ still }: { still?: string }) {
       // a focused button or link keeps its own enter and space
       if ((e.key === "Enter" || e.key === " ") && t instanceof Element && t.closest("a,button"))
         return;
-      if (!onPickerKey(e, picker, close)) return;
+      if (!(card ? onCardKey : onPickerKey)(e, picker, close)) return;
       e.preventDefault();
     };
     addEventListener("keydown", onKey);
@@ -480,8 +500,8 @@ export function DeskScene({ still }: { still?: string }) {
       if (now < w.until) return;
       w.acc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       if (Math.abs(w.acc) < WHEEL_STEP) return;
-      // the list grows upward, so the wheel pulls it the way a scroll would
-      picker.move(w.acc > 0 ? -1 : 1);
+      // the monitor's list grows upward, so the wheel pulls it the way a scroll would; the card steps on
+      picker.move(Math.sign(w.acc) * (card ? 1 : -1));
       w.acc = 0;
       w.until = now + WHEEL_PAUSE;
     };
@@ -489,15 +509,13 @@ export function DeskScene({ still }: { still?: string }) {
     return () => removeEventListener("wheel", onWheel);
   });
 
-  // a click on a row picks it, a double click opens it, a click on a link follows it
+  // a click on a row opens it, a click on a link follows it
   const hitAt = (e: MouseEvent): ScreenHit | null =>
     open ? (deskRef.current?.screenHit(e.clientX, e.clientY) ?? null) : null;
   const onStageClick = (e: MouseEvent) => {
     const hit = hitAt(e);
-    if (hit?.kind === "row") {
-      if (e.detail >= 2 && hit.index === picker.cursor) picker.accept(hit.index);
-      else picker.select(hit.index);
-    } else if (hit?.kind === "link") window.open(hit.href, "_blank", "noopener");
+    if (hit?.kind === "row") picker.accept(hit.index);
+    else if (hit?.kind === "link") window.open(hit.href, "_blank", "noopener");
   };
   const onStageMove = (e: PointerEvent) => {
     if (!open || e.pointerType !== "mouse") return;

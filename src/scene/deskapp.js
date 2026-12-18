@@ -365,6 +365,7 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
+    if (preset.refit) preset = { ...preset, ...preset.refit(w / h) };
     // the opening move carries on through a resize, from the same moment, between the two views as they
     // are at the new size. A phone browser resizes the page as it settles its toolbars, about a second in
     if (tween?.intro) {
@@ -394,6 +395,9 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     if (preset.r == null) {
       if (!preset.look) lookGoal.y = look.y = autoY();
       goal.r = sph.r = distance();
+    } else if (preset.refit) {
+      goal.r = preset.r;
+      fovGoal = preset.fov;
     }
     cam.updateProjectionMatrix();
     computeHome();
