@@ -135,6 +135,11 @@ function row(x, r, y, on, cw) {
 function list(x, v, t, cw) {
   // from the bottom: the prompt, the count, a key hint, then the rows going up
   let y = BOTTOM - 4;
+  // a long query or note is cut at the list column's edge, so it never runs into the preview pane
+  x.save();
+  x.beginPath();
+  x.rect(LIST_X0, y - 14, LIST_X1 - LIST_X0, LH + 4);
+  x.clip();
   const end = runs(x, [["projects> ", T.keyword]], LIST_X0, y);
   const before = v.query.slice(0, v.caret),
     at = v.query[v.caret] ?? " ",
@@ -148,6 +153,7 @@ function list(x, v, t, cw) {
   px = runs(x, [[at, blink ? T.bg : T.fg]], px, y);
   px = runs(x, [[after, T.fg]], px, y);
   if (v.flash) runs(x, [[`   ${v.flash}`, T.green]], px, y);
+  x.restore();
 
   y -= LH;
   const count = `  ${v.rows.length}/${v.total}`;

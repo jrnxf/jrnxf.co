@@ -23,6 +23,11 @@ test("terms combine, and the operators narrow", () => {
   expect(names("zzz")).toEqual([]);
 });
 
+test("a term that is only an operator so far keeps every line, so the list does not blink empty", () => {
+  for (const q of ["'", "^", "!", "!^"]) expect(names(q)).toHaveLength(5);
+  expect(names("rust '")).toEqual(["thokr", "fsrx"]);
+});
+
 test("positions point at the matched letters, for the highlight", () => {
   const [m] = filter(["drip  swift"], "dp", (l) => l);
   expect(m.positions).toEqual([0, 3]);

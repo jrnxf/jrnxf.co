@@ -46,13 +46,14 @@ function fuzzy(text: string, pattern: string) {
 function matchTerm(text: string, term: string) {
   const negate = term.startsWith("!");
   let t = negate ? term.slice(1) : term;
-  if (!t) return { score: 0, positions: [] as number[] };
+  // a term that is only operators so far (', ^, !^, ...) is half typed: it keeps every line, as in fzf
+  if (!t.replace(/^['^]|\$$/g, "")) return { score: 0, positions: [] as number[] };
   const low = text.toLowerCase();
   let found: { score: number; positions: number[] } | null;
   if (t.startsWith("'")) {
     t = t.slice(1).toLowerCase();
     const at = low.indexOf(t);
-    found = t && at >= 0 ? { score: 20 * t.length, positions: run(at, t.length) } : null;
+    found = at >= 0 ? { score: 20 * t.length, positions: run(at, t.length) } : null;
   } else if (t.startsWith("^")) {
     t = t.slice(1).toLowerCase();
     found = low.startsWith(t) ? { score: 24 * t.length, positions: run(0, t.length) } : null;

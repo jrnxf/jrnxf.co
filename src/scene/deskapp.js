@@ -375,12 +375,21 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       draw();
       return;
     }
-    // a tall screen backs the camera off so the whole desk fits, and looks a little higher
-    // a trip keeps flying: opening the projects view can nudge the stage's size, and the trip's end is set
+    // a trip flies on through a resize (opening the projects view can nudge the stage's size), to where its
+    // view sits at the new size: its end moves, and the curve's end with it
     if (tween?.curve) {
+      const trip = tween;
+      setView(preset);
+      tween = trip;
+      const b = poseNow();
+      b[0] = trip.a[0] + Math.atan2(Math.sin(b[0] - trip.a[0]), Math.cos(b[0] - trip.a[0]));
+      trip.b = b;
+      trip.curve.points[trip.curve.points.length - 1] = camAt(b);
+      trip.curve.updateArcLengths();
       draw();
       return;
     }
+    // a tall screen backs the camera off so the whole desk fits, and looks a little higher
     settleTween();
     if (preset.r == null) {
       if (!preset.look) lookGoal.y = look.y = autoY();
@@ -515,6 +524,13 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     ray.setFromCamera(ndc, cam);
     const [at] = ray.intersectObject(desk.screenMesh);
     if (!at?.uv) return null;
+    // anything solid in front of the screen (his head, from over his shoulder) takes the pointer instead
+    ray.far = at.distance - 0.05;
+    const hidden = ray
+      .intersectObject(desk.root, true)
+      .some((h) => h.object !== desk.screenMesh && !h.object.material.transparent);
+    ray.far = Infinity;
+    if (hidden) return null;
     return hitPicker(at.uv.x * 640, (1 - at.uv.y) * 360) ?? { kind: "screen" };
   }
   el.addEventListener("pointercancel", endDrag);

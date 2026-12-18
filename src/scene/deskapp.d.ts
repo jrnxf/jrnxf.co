@@ -15,7 +15,7 @@ export interface PickerProject {
 export interface PickerView {
   query: string;
   caret: number;
-  /** a short note after the prompt, such as the link that just opened */
+  /** a short note after the prompt, such as "opened ↗" after enter */
   flash: string;
   /** the index of the row under the cursor; 0 is the bottom row, next to the prompt */
   cursor: number;

@@ -100,6 +100,8 @@ function usePicker(open: boolean, repos: Record<string, RepoFacts>) {
   // fzf puts the cursor on the best match at each change; an emptied query keeps the project it was on
   const setQuery = (query: string, caret = query.length) =>
     update((cur) => {
+      // an edit that leaves the query as it was (delete at its end) moves the caret only
+      if (query === cur.query) return { ...cur, caret: Math.max(0, Math.min(query.length, caret)) };
       const keep = matches(cur.query)[cur.cursor]?.item;
       const at = !query && keep ? matches(query).findIndex((m) => m.item === keep) : 0;
       return {
@@ -122,7 +124,8 @@ function usePicker(open: boolean, repos: Record<string, RepoFacts>) {
     if (!m) return;
     const url = target(m.item);
     window.open(url, "_blank", "noopener");
-    update((cur) => ({ ...cur, cursor: index, flash: `open ${url.replace("https://", "")}` }));
+    // a short note: the prompt line is narrow, and the new tab shows where it went
+    update((cur) => ({ ...cur, cursor: index, flash: "opened ↗" }));
   };
   return { ...s, results, setQuery, select, move, caretTo, accept, now: () => live.current };
 }
@@ -134,6 +137,9 @@ function onPickerKey(e: KeyboardEvent, p: Picker, close: () => void) {
   if (e.metaKey || e.altKey) return false;
   const { query: q, caret: c } = p.now();
   if (e.ctrlKey) {
+    // the picker is a terminal, so it takes the readline keys, as a terminal app in a browser does. A copy
+    // of selected text still goes to the browser
+    if (e.key.toLowerCase() === "c" && getSelection()?.toString()) return false;
     const act: Record<string, () => void> = {
       p: () => p.move(1),
       k: () => p.move(1),
@@ -246,7 +252,7 @@ function CarouselCard({
   close: () => void;
 }) {
   const start = useRef<number | null>(null);
-  const cur = p.results[p.cursor]?.item ?? PROJECTS[0];
+  const cur = p.results[p.cursor]?.item;
   const last = p.results.length - 1;
   const arrow = cn(
     quiet,
@@ -274,12 +280,18 @@ function CarouselCard({
           ‹
         </button>
         <div className="flex flex-1 items-center justify-center gap-3 font-mono text-[13px]">
-          <span className={muted}>{String(p.cursor + 1).padStart(2, "0")}</span>
-          <span>{cur.name}</span>
-          <span className="flex items-center gap-1 tabular-nums text-[rgba(42,38,34,0.6)]">
-            <StarIcon />
-            {repos[cur.name].stars}
-          </span>
+          {cur ? (
+            <>
+              <span className={muted}>{String(p.cursor + 1).padStart(2, "0")}</span>
+              <span>{cur.name}</span>
+              <span className="flex items-center gap-1 tabular-nums text-[rgba(42,38,34,0.6)]">
+                <StarIcon />
+                {repos[cur.name].stars}
+              </span>
+            </>
+          ) : (
+            <span className={muted}>no match</span>
+          )}
         </div>
         <button
           type="button"
@@ -297,19 +309,21 @@ function CarouselCard({
           "min-h-[3lh] text-center text-[17px] leading-snug text-[rgba(42,38,34,0.88)]",
         )}
       >
-        {cur.blurb}
+        {cur ? cur.blurb : `Nothing matches "${p.query}". Press esc to clear it.`}
       </p>
       <div className="flex min-h-11 items-center justify-center gap-1 font-mono text-xs">
-        <a
-          href={github(cur)}
-          target="_blank"
-          rel="noopener"
-          aria-label={`${cur.name} on GitHub`}
-          className={cn(quiet, "inline-flex h-11 w-11 items-center justify-center rounded-full")}
-        >
-          <GithubIcon />
-        </a>
-        {cur.demo && (
+        {cur && (
+          <a
+            href={github(cur)}
+            target="_blank"
+            rel="noopener"
+            aria-label={`${cur.name} on GitHub`}
+            className={cn(quiet, "inline-flex h-11 w-11 items-center justify-center rounded-full")}
+          >
+            <GithubIcon />
+          </a>
+        )}
+        {cur?.demo && (
           <a
             href={cur.demo}
             target="_blank"

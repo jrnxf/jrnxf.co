@@ -524,7 +524,8 @@ export function buildDesk(
     // blinks), and every frame of a swap, for the crossfade. now is the scene's own motion clock, which stops
     // while the scene is off screen; the crossfade runs on the page clock
     const swap = Math.min(1, (performance.now() - swapAt) / SWAP_MS);
-    const fresh = swap < 1 || now - lastScreen > (screen ? 33 : 66);
+    // Under reduced motion nothing on the picker moves, so it repaints only when its state changes
+    const fresh = swap < 1 || now - lastScreen > (screen ? (reduced ? Infinity : 33) : 66);
     if (fresh) {
       lastScreen = now;
       mon.ctx.setTransform(screenScale, 0, 0, screenScale, 0, 0);
