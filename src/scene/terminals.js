@@ -1,6 +1,8 @@
 // The monitor's screen: a few terminal windows at work. Every so often one closes and another opens
 // somewhere else, running something else. Nothing on it is a real product; it is just a busy desk.
 
+import { paintPicker } from "./picker.js";
+
 const MONO = "Geist Mono, ui-monospace, monospace";
 const W = 640,
   H = 360;
@@ -388,34 +390,14 @@ function wallpaperCanvas(scale) {
 const BEZEL = "#151517",
   FRAME = 4;
 
-// A project shown on the whole screen instead of the terminals: its clip, cover-fitted, or a labelled
-// placeholder for a project with no clip. screen is { name, video? }. A clip is held in memory before it is
-// picked (src/lib/clips.ts), so its frame is there at once; if it is not, the screen stays plain until it is.
-function paintProject(x, { name, video }) {
-  x.fillStyle = CURSOR.terminalBg;
-  x.fillRect(0, 0, W, H);
-  if (video && video.readyState >= 2 && video.videoWidth) {
-    const s = Math.max(W / video.videoWidth, H / video.videoHeight),
-      w = video.videoWidth * s,
-      h = video.videoHeight * s;
-    x.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
-  } else if (!video) {
-    x.fillStyle = CURSOR.faint;
-    x.font = `14px ${MONO}`;
-    x.textAlign = "center";
-    x.fillText(`${name} · clip coming`, W / 2, H / 2 + 5);
-    x.textAlign = "left";
-  }
-}
-
-// a swap of what the screen shows (desk to project, project to project, project to desk) crossfades from the
-// old picture over this long, in step with the index opening beside it (same 220 ms and the same ease-out).
-// The crossfade is laid on in voxel.js, which keeps the old picture
+// screen is the projects picker's state (see picker.js), or null for the desktop. A swap between the two
+// crossfades from the old picture over this long, in step with the camera's move. The crossfade is laid on
+// in voxel.js, which keeps the old picture
 export const SWAP_MS = 220;
 
 export function paintTerminals(x, t, screen = null) {
   if (screen) {
-    paintProject(x, screen);
+    paintPicker(x, screen.view, t);
   } else paintDesktop(x, t);
   x.fillStyle = BEZEL;
   x.fillRect(0, 0, W, FRAME);
