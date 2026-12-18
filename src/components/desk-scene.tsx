@@ -1,30 +1,76 @@
-import type { RefObject } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import type { DeskHandle } from "@/scene/deskapp.js";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { DeskHandle, PickerView, ScreenHit } from "@/scene/deskapp.js";
 import { markSVG } from "@/scene/mark.js";
 import { cn } from "@/lib/utils";
-import { playClip, preloadClips } from "@/lib/clips";
-import { ABOUT_LINKS, GithubIcon, PROJECTS, StarIcon, pill, useStars } from "@/components/projects";
+import { filter, type Match } from "@/lib/fuzzy";
+import {
+  ABOUT_LINKS,
+  GithubIcon,
+  PROJECTS,
+  StarIcon,
+  ago,
+  pill,
+  useRepos,
+  type Project,
+  type RepoFacts,
+} from "@/components/projects";
 
 const MARK = markSVG();
 
-// below this width a landscape screen (a tablet, a small laptop) shows the projects one at a time in a card,
-// like a portrait screen, since the list beside the monitor would sit over the clock on the desk
+// below this width a landscape screen (a tablet, a small laptop) also shows the project under the cursor in a
+// card, since the monitor's type gets too small to read
 const LIST_MIN_W = 1200;
-// the camera for the projects view: over his right shoulder, a little above his head, looking at the
-// monitor from about 20 degrees off its axis so the screen reads nearly face-on, and large in frame
-const LIST_POSE = { th: 0.37, ph: 1.4, r: 29, look: [38, 21.5, 5.8] as [number, number, number] };
-// with the card: the camera backs off until a w-unit wide span (the monitor is 20) fits across the screen
-// and h units fit down it, and `lift` of the visible height moves the monitor up, clear of the card
-function cardPose(aspect: number) {
-  const [w, h, lift, th, x] = aspect >= 1.1 ? [32, 27, 0.17, 0.6, 35] : [26, 15, 0.08, 0.75, 33.5];
+// The camera for the projects view: over his right shoulder and above his head, about 24 degrees off the
+// monitor's axis. Nearer the axis his head covers the list; further off, the rows slant too much to read. It backs off until a w-unit wide span (the
+// monitor is 20) fits across the screen and h units fit down it, and `lift` of the visible height moves the
+// monitor up, clear of the card.
+// demo only: the straight-on framings to compare, picked with ?framing=, as [fov, w, h, y]
+const FRAMINGS = {
+  a: { label: "A · edge to edge", v: [64, 19.6, 11.8, 22.7] },
+  b: { label: "B · thin bezel", v: [64, 21, 13.2, 22.9] },
+  c: { label: "C · monitor on the desk", v: [72, 26, 16.5, 21.6] },
+  d: { label: "D · desk corner", v: [80, 34, 21, 21] },
+} as const;
+type Framing = keyof typeof FRAMINGS;
+const isFraming = (s: string | null): s is Framing => !!s && s in FRAMINGS;
+
+function monitorPose(aspect: number, card: boolean, framing: Framing = "b") {
+  if (!card) {
+    // straight at the monitor, close up: the camera sits just in front of his head, with a wide lens so the
+    // whole screen still fits. The screen is 20 by 12 units, its middle at (31, 23)
+    const [fov0, w, h, y] = FRAMINGS[framing].v;
+    // the camera must stay in the pocket of air under his chin, in front of his chest (its z at most 18.3,
+    // so r at most 12.5), so a narrow window widens the lens rather than backing off into him
+    const need = (t: number) => Math.max(w / (2 * t * aspect), h / (2 * t));
+    const r = Math.min(need(Math.tan((fov0 / 2) * (Math.PI / 180))), 12.5);
+    const fov = Math.max(
+      fov0,
+      (2 * Math.atan(Math.max(w / (2 * r * aspect), h / (2 * r))) * 180) / Math.PI,
+    );
+    return {
+      th: 0,
+      ph: Math.PI / 2,
+      r,
+      fov,
+      look: [31, y, 5.8] as [number, number, number],
+      // around his right side and in front of his face, never through him: each point clears every voxel
+      // by at least 1.2 units, checked against the model
+      via: [
+        [48, 28, 30],
+        [40, 22, 13],
+        [33, 21.5, 14],
+      ] as [number, number, number][],
+    };
+  }
+  const [w, h, lift, th, x, ph] =
+    aspect >= 1.1 ? [32, 27, 0.17, 0.6, 35, 1.4] : [26, 15, 0.08, 0.75, 33.5, 1.4];
   const t = Math.tan((16 * Math.PI) / 180);
   const r = Math.max(w / (2 * t * aspect), h / (2 * t));
   const visible = 2 * r * t;
-  return { th, ph: 1.4, r, look: [x, 21.5 - visible * lift, 5.8] as [number, number, number] };
+  return { th, ph, r, look: [x, 21.5 - visible * lift, 5.8] as [number, number, number] };
 }
-const WHEEL_STEP = 50; // wheel delta that moves to the next project
-const WHEEL_PAUSE = 450; // ms before the wheel can move it again
+const WHEEL_STEP = 50; // wheel delta that moves the cursor one row
+const WHEEL_PAUSE = 120; // ms before the wheel can move it again
 
 const serif = "font-['Fraunces',serif] font-light";
 // a quiet link: muted ink that darkens on hover, with the page's focus ring
@@ -32,178 +78,173 @@ const quiet =
   "text-[rgba(42,38,34,0.6)] transition-colors hover:text-[#2a2622] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fb9890]";
 const muted = "text-[rgba(42,38,34,0.55)]";
 
-// the project on the 3D monitor: its clip plays in an off-screen video the scene copies frames from. The clips
-// start loading once the scene is up and the page is idle, so each one is ready before it is picked.
-function useMonitorScreen(
-  deskRef: RefObject<DeskHandle | null>,
-  ready: boolean,
-  index: number | null,
-) {
+const github = (p: Project) => `https://github.com/${p.repo}`;
+// enter opens the live project when there is one, else its repo
+const target = (p: Project) => p.demo ?? github(p);
+
+// ------------------------------------------------------------------------------------------------
+// the picker on the monitor: fzf in a terminal. The page keeps its state; the scene paints it.
+// ------------------------------------------------------------------------------------------------
+
+type PickerState = { query: string; caret: number; cursor: number; flash: string };
+const START: PickerState = { query: "", caret: 0, cursor: 0, flash: "" };
+
+function usePicker(open: boolean, repos: Record<string, RepoFacts>) {
+  const [s, setS] = useState(START);
+  const line = (p: Project) => `${p.name}  ${repos[p.name].lang}`;
+  const results = useMemo(() => filter(PROJECTS, s.query, line), [s.query, repos]);
   useEffect(() => {
-    if (!ready) return;
-    const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1));
-    const cancel = window.cancelIdleCallback ?? clearTimeout;
-    const id = idle(() => preloadClips(), { timeout: 2000 });
-    return () => cancel(id);
-  }, [ready]);
-  useEffect(() => {
-    const desk = deskRef.current;
-    if (!desk) return;
-    if (index === null) {
-      playClip(null);
-      desk.setScreen(null);
-      return;
-    }
-    const project = PROJECTS[index];
-    if (project.clip) preloadClips(project.clip);
-    desk.setScreen({ name: project.name, video: playClip(project.clip ?? null) });
-  }, [deskRef, ready, index]);
+    if (open) setS(START);
+  }, [open]);
+  const last = Math.max(0, results.length - 1);
+  // fzf puts the cursor on the best match at each change; an emptied query keeps the project it was on
+  const setQuery = (query: string, caret = query.length) => {
+    const next = filter(PROJECTS, query, line);
+    const keep = results[s.cursor]?.item;
+    const at = !query && keep ? next.findIndex((m) => m.item === keep) : 0;
+    setS({
+      query,
+      caret: Math.max(0, Math.min(query.length, caret)),
+      cursor: Math.max(0, at),
+      flash: "",
+    });
+  };
+  const select = (cursor: number) =>
+    setS((cur) => ({ ...cur, cursor: Math.max(0, Math.min(last, cursor)), flash: "" }));
+  const move = (d: number) => select(s.cursor + d);
+  const caretTo = (caret: number) =>
+    setS((cur) => ({ ...cur, caret: Math.max(0, Math.min(cur.query.length, caret)) }));
+  const accept = (index = s.cursor) => {
+    const m = results[index];
+    if (!m) return;
+    const url = target(m.item);
+    window.open(url, "_blank", "noopener");
+    setS((cur) => ({ ...cur, cursor: index, flash: `open ${url.replace("https://", "")}` }));
+  };
+  return { ...s, results, setQuery, select, move, caretTo, accept };
+}
+type Picker = ReturnType<typeof usePicker>;
+
+// fzf's keys: ↑ and ctrl-p/k move up the list (away from the prompt), ↓ and ctrl-n/j down, enter opens, esc
+// clears the query and then leaves, and the readline keys edit the query
+function onPickerKey(e: KeyboardEvent, p: Picker, close: () => void) {
+  if (e.metaKey || e.altKey) return false;
+  const { query: q, caret: c } = p;
+  if (e.ctrlKey) {
+    const act: Record<string, () => void> = {
+      p: () => p.move(1),
+      k: () => p.move(1),
+      n: () => p.move(-1),
+      j: () => p.move(-1),
+      u: () => p.setQuery(q.slice(c), 0),
+      w: () => {
+        const head = q.slice(0, c).replace(/\S+\s*$/, "");
+        p.setQuery(head + q.slice(c), head.length);
+      },
+      a: () => p.caretTo(0),
+      e: () => p.caretTo(q.length),
+      c: () => p.setQuery(""),
+      g: () => p.setQuery(""),
+    };
+    const f = act[e.key.toLowerCase()];
+    if (!f) return false;
+    f();
+    return true;
+  }
+  const act: Record<string, () => void> = {
+    ArrowUp: () => p.move(1),
+    ArrowDown: () => p.move(-1),
+    PageUp: () => p.move(5),
+    PageDown: () => p.move(-5),
+    Enter: () => p.accept(),
+    Escape: () => (q ? p.setQuery("") : close()),
+    Backspace: () => c && p.setQuery(q.slice(0, c - 1) + q.slice(c), c - 1),
+    Delete: () => p.setQuery(q.slice(0, c) + q.slice(c + 1), c),
+    ArrowLeft: () => p.caretTo(c - 1),
+    ArrowRight: () => p.caretTo(c + 1),
+    Home: () => p.caretTo(0),
+    End: () => p.caretTo(q.length),
+  };
+  const f = act[e.key];
+  if (f) f();
+  else if (e.key.length === 1) p.setQuery(q.slice(0, c) + e.key + q.slice(c), c + 1);
+  else return false;
+  return true;
 }
 
-// ------------------------------------------------------------------------------------------------
-// the projects index: a quiet numbered list down the right edge. The picked project opens to its blurb and
-// links; the list comes in once on first show. Keyboard steps change it at once (instant).
-// ------------------------------------------------------------------------------------------------
+function pickerView(
+  p: Picker,
+  repos: Record<string, RepoFacts>,
+  hover: string | null,
+  now: number,
+): PickerView {
+  const facts = (m: Match<Project>) => repos[m.item.name];
+  const cur = p.results[p.cursor];
+  return {
+    query: p.query,
+    caret: p.caret,
+    flash: p.flash,
+    cursor: p.cursor,
+    total: PROJECTS.length,
+    hover,
+    rows: p.results.map((m) => ({
+      name: m.item.name,
+      lang: facts(m).lang,
+      stars: facts(m).stars,
+      positions: m.positions,
+    })),
+    project: cur
+      ? {
+          name: cur.item.name,
+          lang: facts(cur).lang,
+          stars: facts(cur).stars,
+          pushed: ago(facts(cur).pushedAt, now),
+          blurb: cur.item.blurb,
+          install: cur.item.install,
+          links: [github(cur.item), ...(cur.item.demo ? [cur.item.demo] : [])],
+        }
+      : null,
+  };
+}
 
-type Nav = { index: number; go: (to: number) => void; close: () => void; instant: boolean };
-
-function IndexDisplay({ index, go, close, instant }: Nav) {
-  const stars = useStars();
+// for screen readers, which cannot read the monitor: the matching projects as links, and the one under the cursor
+function SpokenPicker({ p }: { p: Picker }) {
+  const cur = p.results[p.cursor]?.item;
   return (
-    <nav
-      aria-label="Projects"
-      data-instant={instant ? "" : undefined}
-      // top-aligned with short rows, so the list ends above the clock on the desk. The bottom padding matches
-      // the rise of idx-in (--idx-rise): a row still on its way up counts toward the scroll size, and without
-      // the room the nav overflows and flashes a scrollbar while the list comes in
-      className="absolute right-[max(28px,env(safe-area-inset-right))] top-[max(56px,9dvh)] z-[4] flex max-h-[calc(100dvh-72px)] w-[min(320px,30vw)] flex-col gap-1 overflow-y-auto overscroll-contain pb-[var(--idx-rise)]"
-    >
-      <button
-        type="button"
-        onClick={close}
-        style={{ "--i": PROJECTS.length }}
-        className={cn(pill, "idx-in mb-3 self-start border-[rgba(42,38,34,0.18)] px-3")}
-      >
-        back to the desk
-      </button>
-      <ol className="flex flex-col">
-        {PROJECTS.map((p, i) => (
-          <li
-            key={p.name}
-            style={{ "--i": i }}
-            className="idx-in border-t border-[rgba(42,38,34,0.12)] last:border-b"
-          >
-            <button
-              type="button"
-              aria-current={i === index}
-              aria-expanded={i === index}
-              onClick={() => go(i)}
-              className="group flex min-h-8 w-full cursor-pointer items-center gap-3 py-1 text-left font-mono text-xs focus-visible:outline-2 focus-visible:outline-[#fb9890]"
-            >
-              <span
-                className={cn(
-                  "w-5 tabular-nums transition-colors duration-150",
-                  i === index ? "text-[#2a2622]" : muted,
-                )}
-              >
-                {String(i + 1).padStart(2, "0")}
-              </span>
-              <span
-                className={cn(
-                  "transition-colors duration-150",
-                  i === index
-                    ? "text-[#2a2622]"
-                    : "text-[rgba(42,38,34,0.55)] group-hover:text-[#2a2622]",
-                )}
-              >
-                {p.name}
-              </span>
-              {p.repo && (
-                <span
-                  className={cn(
-                    "ml-auto flex items-center gap-1 tabular-nums transition-colors duration-150",
-                    i === index ? "text-[rgba(42,38,34,0.7)]" : "text-[rgba(42,38,34,0.4)]",
-                  )}
-                  title={`${stars[p.name]} GitHub ${stars[p.name] === 1 ? "star" : "stars"}`}
-                >
-                  <StarIcon />
-                  {stars[p.name]}
-                </span>
-              )}
-            </button>
-            <div
-              className="idx-detail"
-              data-open={i === index ? "" : undefined}
-              inert={i !== index}
-            >
-              <div>
-                <div className="flex flex-col gap-1 pb-2 pl-8">
-                  <p
-                    className={cn(
-                      serif,
-                      "idx-reveal text-[15px] leading-snug text-[rgba(42,38,34,0.88)]",
-                    )}
-                    style={{ "--d": 0 }}
-                  >
-                    {p.blurb}
-                  </p>
-                  {(p.repo || p.demo) && (
-                    <div className="idx-reveal" style={{ "--d": 45 }}>
-                      <div className="-ml-2.5 flex items-center gap-1 font-mono text-xs">
-                        {p.repo && (
-                          <a
-                            href={`https://github.com/${p.repo}`}
-                            target="_blank"
-                            rel="noopener"
-                            aria-label={`${p.name} on GitHub`}
-                            title="GitHub"
-                            className={cn(
-                              quiet,
-                              "inline-flex h-9 w-9 items-center justify-center rounded-full",
-                            )}
-                          >
-                            <GithubIcon />
-                          </a>
-                        )}
-                        {p.demo && (
-                          <a
-                            href={p.demo}
-                            target="_blank"
-                            rel="noopener"
-                            className={cn(
-                              quiet,
-                              "inline-flex h-9 items-center gap-1 rounded-full px-2.5",
-                            )}
-                          >
-                            demo
-                            <svg
-                              viewBox="0 0 12 12"
-                              aria-hidden="true"
-                              className="h-2.5 w-2.5 fill-none stroke-current"
-                              stroke-width="1.4"
-                            >
-                              <path d="M4 2h6v6M10 2 3 9" />
-                            </svg>
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </nav>
+    <>
+      <nav aria-label="Projects" className="sr-only">
+        <ul>
+          {p.results.map(({ item }) => (
+            <li key={item.name}>
+              <a href={target(item)} target="_blank" rel="noopener">
+                {item.name}
+              </a>
+              : {item.blurb}
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <p aria-live="polite" className="sr-only">
+        {cur ? `${cur.name}: ${cur.blurb}` : "no match"}
+      </p>
+    </>
   );
 }
 
-// portrait screens and smaller landscape ones: one project at a time in a bottom card, stepped with the arrows, the dots or a swipe
-function CarouselCard({ index, go, close }: Nav) {
-  const stars = useStars();
-  const p = PROJECTS[index];
+// portrait screens and smaller landscape ones: the project under the cursor in a bottom card, stepped with the
+// arrows, the dots or a swipe
+function CarouselCard({
+  p,
+  repos,
+  close,
+}: {
+  p: Picker;
+  repos: Record<string, RepoFacts>;
+  close: () => void;
+}) {
   const start = useRef<number | null>(null);
+  const cur = p.results[p.cursor]?.item ?? PROJECTS[0];
+  const last = p.results.length - 1;
   const arrow = cn(
     quiet,
     "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-mono text-lg disabled:opacity-25",
@@ -215,7 +256,7 @@ function CarouselCard({ index, go, close }: Nav) {
       onPointerUp={(e) => {
         const dx = start.current === null ? 0 : e.clientX - start.current;
         start.current = null;
-        if (Math.abs(dx) > 40) go(index - Math.sign(dx));
+        if (Math.abs(dx) > 40) p.select(p.cursor - Math.sign(dx));
       }}
       className="absolute inset-x-0 bottom-0 z-[4] mx-auto flex w-full max-w-[560px] touch-pan-y flex-col gap-2 rounded-t-2xl bg-[rgba(235,230,222,0.94)] px-[max(16px,env(safe-area-inset-left))] pb-[max(14px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-12px_30px_-18px_rgba(42,38,34,0.35)] backdrop-blur-sm"
     >
@@ -224,27 +265,25 @@ function CarouselCard({ index, go, close }: Nav) {
           type="button"
           aria-label="Previous project"
           className={arrow}
-          disabled={index === 0}
-          onClick={() => go(index - 1)}
+          disabled={p.cursor <= 0}
+          onClick={() => p.select(p.cursor - 1)}
         >
           ‹
         </button>
         <div className="flex flex-1 items-center justify-center gap-3 font-mono text-[13px]">
-          <span className={muted}>{String(index + 1).padStart(2, "0")}</span>
-          <span>{p.name}</span>
-          {p.repo && (
-            <span className="flex items-center gap-1 tabular-nums text-[rgba(42,38,34,0.6)]">
-              <StarIcon />
-              {stars[p.name]}
-            </span>
-          )}
+          <span className={muted}>{String(p.cursor + 1).padStart(2, "0")}</span>
+          <span>{cur.name}</span>
+          <span className="flex items-center gap-1 tabular-nums text-[rgba(42,38,34,0.6)]">
+            <StarIcon />
+            {repos[cur.name].stars}
+          </span>
         </div>
         <button
           type="button"
           aria-label="Next project"
           className={arrow}
-          disabled={index === PROJECTS.length - 1}
-          onClick={() => go(index + 1)}
+          disabled={p.cursor >= last}
+          onClick={() => p.select(p.cursor + 1)}
         >
           ›
         </button>
@@ -255,23 +294,21 @@ function CarouselCard({ index, go, close }: Nav) {
           "min-h-[3lh] text-center text-[17px] leading-snug text-[rgba(42,38,34,0.88)]",
         )}
       >
-        {p.blurb}
+        {cur.blurb}
       </p>
       <div className="flex min-h-11 items-center justify-center gap-1 font-mono text-xs">
-        {p.repo && (
+        <a
+          href={github(cur)}
+          target="_blank"
+          rel="noopener"
+          aria-label={`${cur.name} on GitHub`}
+          className={cn(quiet, "inline-flex h-11 w-11 items-center justify-center rounded-full")}
+        >
+          <GithubIcon />
+        </a>
+        {cur.demo && (
           <a
-            href={`https://github.com/${p.repo}`}
-            target="_blank"
-            rel="noopener"
-            aria-label={`${p.name} on GitHub`}
-            className={cn(quiet, "inline-flex h-11 w-11 items-center justify-center rounded-full")}
-          >
-            <GithubIcon />
-          </a>
-        )}
-        {p.demo && (
-          <a
-            href={p.demo}
+            href={cur.demo}
             target="_blank"
             rel="noopener"
             className={cn(quiet, "inline-flex h-11 items-center rounded-full px-2.5")}
@@ -289,15 +326,15 @@ function CarouselCard({ index, go, close }: Nav) {
           back to the desk
         </button>
         <div className="flex gap-1.5" aria-hidden="true">
-          {PROJECTS.map((q, i) => (
+          {p.results.map((m, i) => (
             <button
-              key={q.name}
+              key={m.item.name}
               type="button"
               tabIndex={-1}
-              onClick={() => go(i)}
+              onClick={() => p.select(i)}
               className={cn(
                 "h-2 w-2 rounded-full",
-                i === index ? "bg-[#2a2622]" : "bg-[rgba(42,38,34,0.22)]",
+                i === p.cursor ? "bg-[#2a2622]" : "bg-[rgba(42,38,34,0.22)]",
               )}
             />
           ))}
@@ -308,15 +345,22 @@ function CarouselCard({ index, go, close }: Nav) {
 }
 
 // The homepage hero: me at my desk in a soft white void, terminals on the screen; "projects" leans in on the
-// monitor and shows what is on it. The scene is drawn by three.js, which only loads in the browser, so the
-// build renders the words around it into the page.
+// monitor, which turns into a project picker. The scene is drawn by three.js, which only loads in the browser,
+// so the build renders the words around it into the page.
 export function DeskScene() {
   const stageRef = useRef<HTMLDivElement>(null);
   const deskRef = useRef<DeskHandle | null>(null);
   const [ready, setReady] = useState(false);
   const [phone, setPhone] = useState(false);
-  const viaKey = useRef(false); // the last move came from the keyboard
-  const [picked, setPicked] = useState<number | null>(null); // the project on the monitor, or null for the desk
+  const [open, setOpen] = useState(false); // the projects view, with the picker on the monitor
+  const [framing, setFraming] = useState<Framing>("b");
+  useEffect(() => {
+    const f = new URLSearchParams(location.search).get("framing");
+    if (isFraming(f)) setFraming(f);
+  }, []);
+  const repos = useRepos();
+  const picker = usePicker(open, repos);
+  const [hover, setHover] = useState<string | null>(null);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -344,9 +388,7 @@ export function DeskScene() {
     };
   }, []);
 
-  const inProjects = picked !== null;
-  // portrait or landscape, so the camera refits when a phone turns
-  // and whether the list fits beside the monitor or the card shows instead
+  // portrait or landscape, so the camera refits when a phone turns, and whether the card shows under the monitor
   const [shape, setShape] = useState("");
   const [card, setCard] = useState(false);
   useEffect(() => {
@@ -359,60 +401,99 @@ export function DeskScene() {
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
   }, []);
-  const go = (to: number, key = false) => {
-    viaKey.current = key;
-    pick(to);
-  };
-  const pick = (to: number) =>
-    setPicked((cur) => (cur === null ? cur : Math.max(0, Math.min(PROJECTS.length - 1, to))));
-  const close = () => setPicked(null);
+  const close = () => setOpen(false);
 
-  // the camera leans in on the monitor while a project is picked, and the scene stops taking drags and zoom
+  // the camera leans in on the monitor while the picker is up, and the scene stops taking drags and zoom
   useEffect(() => {
     const desk = deskRef.current;
     if (!desk) return;
-    if (!inProjects) desk.flyTo();
-    else desk.flyTo(card ? cardPose(innerWidth / innerHeight) : LIST_POSE);
-    desk.setLocked(inProjects);
-  }, [inProjects, ready, shape, card]);
+    if (!open) desk.flyTo();
+    else desk.flyTo(monitorPose(innerWidth / innerHeight, card, framing));
+    desk.setLocked(open);
+  }, [open, ready, shape, card, framing]);
 
-  // the wheel and the arrow keys step through the projects while the monitor is up
+  // the monitor shows the picker's state as it changes
   useEffect(() => {
-    if (!inProjects) return;
-    let acc = 0,
-      until = 0;
-    const onWheel = (e: WheelEvent) => {
-      const nav = e.target instanceof Element ? e.target.closest("nav") : null;
-      if (nav && nav.scrollHeight > nav.clientHeight) return;
-      const now = performance.now();
-      if (now < until) return;
-      acc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      if (Math.abs(acc) < WHEEL_STEP) return;
-      go(Math.sign(acc) + (pickedRef.current ?? 0));
-      acc = 0;
-      until = now + WHEEL_PAUSE;
-    };
+    deskRef.current?.setScreen(
+      open ? { view: pickerView(picker, repos, hover, Date.now()) } : null,
+    );
+  }, [
+    ready,
+    open,
+    picker.query,
+    picker.caret,
+    picker.cursor,
+    picker.flash,
+    picker.results,
+    repos,
+    hover,
+  ]);
+
+  // the keys and the wheel drive the picker while it is up
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const cur = pickedRef.current ?? 0;
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") go(cur + 1, true);
-      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") go(cur - 1, true);
-      else if (e.key === "Escape") close();
-      else return;
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement
+      )
+        return;
+      // a focused button or link keeps its own enter and space
+      if ((e.key === "Enter" || e.key === " ") && t instanceof Element && t.closest("a,button"))
+        return;
+      if (!onPickerKey(e, picker, close)) return;
       e.preventDefault();
+      deskRef.current?.press(e.code);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  });
+  const wheel = useRef({ acc: 0, until: 0 });
+  useEffect(() => {
+    if (!open) return;
+    const onWheel = (e: WheelEvent) => {
+      deskRef.current?.press("pointer");
+      const w = wheel.current,
+        now = performance.now();
+      if (now < w.until) return;
+      w.acc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      if (Math.abs(w.acc) < WHEEL_STEP) return;
+      // the list grows upward, so the wheel pulls it the way a scroll would
+      picker.move(w.acc > 0 ? -1 : 1);
+      w.acc = 0;
+      w.until = now + WHEEL_PAUSE;
     };
     addEventListener("wheel", onWheel, { passive: true });
-    addEventListener("keydown", onKey);
-    return () => {
-      removeEventListener("wheel", onWheel);
-      removeEventListener("keydown", onKey);
-    };
-  }, [inProjects]);
-  const pickedRef = useRef<number | null>(null);
-  pickedRef.current = picked;
+    return () => removeEventListener("wheel", onWheel);
+  });
 
-  useMonitorScreen(deskRef, ready, picked);
-  const nav: Nav = { index: picked ?? 0, go: (to) => go(to), close, instant: viaKey.current };
+  // a click on a row picks it, a double click opens it, a click on a link follows it
+  const hitAt = (e: MouseEvent): ScreenHit | null =>
+    open ? (deskRef.current?.screenHit(e.clientX, e.clientY) ?? null) : null;
+  const onStageClick = (e: MouseEvent) => {
+    const hit = hitAt(e);
+    if (hit) deskRef.current?.press("pointer");
+    if (hit?.kind === "row") {
+      if (e.detail >= 2 && hit.index === picker.cursor) picker.accept(hit.index);
+      else picker.select(hit.index);
+    } else if (hit?.kind === "link") window.open(hit.href, "_blank", "noopener");
+  };
+  const onStageMove = (e: PointerEvent) => {
+    if (!open || e.pointerType !== "mouse") return;
+    const hit = hitAt(e);
+    if (hit) deskRef.current?.press("pointer");
+    const href = hit?.kind === "link" ? hit.href : null;
+    if (href !== hover) setHover(href);
+    const stage = stageRef.current;
+    if (stage) stage.style.cursor = hit && hit.kind !== "screen" ? "pointer" : "";
+  };
+  useEffect(() => {
+    if (open) return;
+    setHover(null);
+    if (stageRef.current) stageRef.current.style.cursor = "";
+  }, [open]);
 
   return (
     <section
@@ -421,12 +502,14 @@ export function DeskScene() {
     >
       <div
         ref={stageRef}
+        onClick={onStageClick}
+        onPointerMove={onStageMove}
         className="desk-stage absolute inset-0 [&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"
       />
       <div
         className={cn(
           "pointer-events-none absolute left-[max(16px,env(safe-area-inset-left))] top-[max(16px,env(safe-area-inset-top))] z-[3] max-w-[min(420px,calc(100vw-32px))] transition-opacity",
-          inProjects && "opacity-0",
+          open && "opacity-0",
         )}
       >
         <h1 className="m-0">
@@ -444,17 +527,14 @@ export function DeskScene() {
         </p>
       </div>
 
-      {!inProjects && (
+      {!open && (
         <>
           {/* the projects as plain text for screen readers and crawlers, which never open the projects view */}
           <nav aria-label="Projects list" className="sr-only">
             <ul>
               {PROJECTS.map((p) => (
                 <li key={p.name}>
-                  <a href={p.demo ?? (p.repo ? `https://github.com/${p.repo}` : undefined)}>
-                    {p.name}
-                  </a>
-                  : {p.blurb}
+                  <a href={target(p)}>{p.name}</a>: {p.blurb}
                 </li>
               ))}
             </ul>
@@ -470,7 +550,7 @@ export function DeskScene() {
           <div className="absolute bottom-[max(14px,env(safe-area-inset-bottom))] left-1/2 z-[3] flex -translate-x-1/2 items-center gap-3">
             <button
               type="button"
-              onClick={() => setPicked(0)}
+              onClick={() => setOpen(true)}
               className={cn(pill, "border-[rgba(42,38,34,0.3)] px-3 max-sm:min-h-11 max-sm:px-5")}
             >
               projects →
@@ -492,7 +572,48 @@ export function DeskScene() {
         </>
       )}
 
-      {inProjects && (card ? <CarouselCard {...nav} /> : <IndexDisplay {...nav} />)}
+      {open && <SpokenPicker p={picker} />}
+      {open &&
+        (card ? (
+          <CarouselCard p={picker} repos={repos} close={close} />
+        ) : (
+          <div className="absolute left-[max(16px,env(safe-area-inset-left))] top-[max(16px,env(safe-area-inset-top))] z-[3] flex items-center gap-4 whitespace-nowrap">
+            <button
+              type="button"
+              onClick={close}
+              className={cn(pill, "border-[rgba(42,38,34,0.3)] px-3")}
+            >
+              ← back to the desk
+            </button>
+            <span aria-hidden="true" className={cn("font-mono text-xs", muted)}>
+              type to filter · click a row
+            </span>
+          </div>
+        ))}
+      {open && !card && (
+        <label className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 z-[3] flex -translate-x-1/2 items-center gap-2 rounded-md border border-[rgba(42,38,34,0.2)] bg-[rgba(255,255,255,0.7)] px-2.5 py-1.5 font-mono text-xs text-[rgba(42,38,34,0.6)]">
+          demo · framing
+          <select
+            value={framing}
+            onChange={(e) => {
+              const f = e.currentTarget.value;
+              if (!isFraming(f)) return;
+              const u = new URL(location.href);
+              u.searchParams.set("framing", f);
+              history.replaceState(null, "", u);
+              setFraming(f);
+              e.currentTarget.blur();
+            }}
+            className="bg-transparent text-[rgba(42,38,34,0.8)] outline-none"
+          >
+            {(Object.keys(FRAMINGS) as Framing[]).map((k) => (
+              <option key={k} value={k}>
+                {FRAMINGS[k].label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </section>
   );
 }

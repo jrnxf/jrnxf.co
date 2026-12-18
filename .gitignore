@@ -20,5 +20,3 @@
 # playwright
 .playwright-mcp/
 
-# raw vhs takes, before demos/render.sh encodes them into src/clips
-demos/*.raw.mp4

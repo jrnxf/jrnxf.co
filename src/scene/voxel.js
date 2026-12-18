@@ -179,6 +179,49 @@ export const MONITOR_INSET = 0.3,
 export const SKIN = ["#c98f68", "#b67b58"];
 const hex = ([r, g, b]) => "#" + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
 
+// Where each key sits on a US keyboard, as [column, row]: columns in key widths from the left edge, rows from
+// the number row (0) to the space bar (4). The rows are staggered as on a real board. Keys left of SPLIT belong to
+// the left hand, and a hand rests on F or J, its home key.
+const KEYS = {};
+[
+  [
+    "Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal Backspace",
+    0,
+  ],
+  ["Tab KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Backslash", 0.5],
+  ["CapsLock KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote Enter", 0.75],
+  ["ShiftLeft KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash ShiftRight", 1.25],
+].forEach(([codes, shift], row) =>
+  codes.split(" ").forEach((code, col) => (KEYS[code] = [col + shift, row])),
+);
+Object.assign(KEYS, {
+  Escape: [0, -1],
+  ArrowUp: [13.5, 3],
+  ArrowDown: [13.5, 4],
+  ArrowLeft: [12.5, 4],
+  ArrowRight: [14.5, 4],
+  PageUp: [14.5, 1],
+  PageDown: [14.5, 2],
+  Home: [13.5, 1],
+  End: [13.5, 2],
+  Delete: [14.5, 0],
+});
+const HOME_L = 4.75,
+  HOME_R = 7.75,
+  SPLIT = 6.25,
+  TAP = 150; // ms a key press takes, down and back up
+// the desk's keyboard in scene units: the middle of its left column, and the pitch of a column and of a row.
+// Its keycaps span x 25.1 to 38.7 and z 11.1 to 14.3, 15 columns and 5 rows
+const KEY_X0 = 25.55,
+  KEY_PITCH = 0.9,
+  ROW_PITCH = 0.65,
+  // a hand strikes with its inner fingers, this far from its middle
+  REACH = 0.9,
+  // the hands meet here, and stop short of passing through each other
+  KEY_MID = 31.9,
+  HALF_HAND = 1.2;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
 // Sorts the voxels into the parts that move: the head (it sways) and each
 // forearm (they type). Everything else stands still. Regions are in scene units.
 export function splitParts(voxels, colour) {
@@ -307,14 +350,57 @@ export function buildDesk(
     g.position.set(...el);
     g.add(voxMesh(THREE, cells, shadows, el));
     root.add(g);
-    forearms.push({ g, sx, phase: Math.random() * 6 });
+    // the hand's middle, and how far it is in front of the elbow: a turn at the elbow swings it sideways
+    const hand = centroid(cells.filter((v) => v.at[2] < el[2] - 2));
+    forearms.push({
+      g,
+      sx,
+      x0: el[0],
+      z0: el[2],
+      hx: hand[0],
+      len: el[2] - hand[2],
+      phase: Math.random() * 6,
+      hit: -Infinity,
+      aim: [0, 0],
+    });
+  }
+  // while the picker is up the hands type what the visitor types: each key press taps the hand that owns that
+  // key, moved to where the key sits, and a scroll or a click puts the right hand on the trackpad
+  let lastHand = 1,
+    padUntil = -Infinity;
+  function press(code) {
+    const t = performance.now();
+    if (code === "pointer") {
+      padUntil = t + 1200;
+      return;
+    }
+    let key = KEYS[code];
+    if (!key) {
+      // the space bar, or a key not on the map: the thumb of the hand that did not type last
+      const hand = code === "Space" ? -lastHand : 1;
+      key = [hand < 0 ? HOME_L : HOME_R, code === "Space" ? 4 : 2];
+    }
+    const [x, row] = key,
+      sx = x < SPLIT ? -1 : 1,
+      f = forearms.find((f) => f.sx === sx);
+    if (!f) return;
+    lastHand = sx;
+    if (sx > 0) padUntil = -Infinity;
+    f.hit = t;
+    // where the hand's middle must go, in scene units, so its inner fingers land on the key
+    const want = clamp(
+      KEY_X0 + x * KEY_PITCH - sx * REACH,
+      sx < 0 ? -Infinity : KEY_MID + HALF_HAND,
+      sx < 0 ? KEY_MID - HALF_HAND : Infinity,
+    );
+    f.aim = [want - f.hx, (row - 2) * ROW_PITCH];
   }
 
   // screens: canvases drawn every frame or so, laid on the monitor's face and the clock's
   // the monitor's plane is derived from the screen face of its voxels, inset inside the bezel, filling the face down to the chin
   const monFace = frontFace(voxels, ...MONITOR_BOX),
     monRect = screenRect(monFace, MONITOR_INSET, undefined, MONITOR_BOTTOM);
-  // the monitor's canvas is sized to how large the screen shows, so a project clip stays sharp up close
+  // the monitor's canvas is sized to how large the screen shows, so the picker's small type stays sharp up close
   const mon = canvasPlane(THREE, 640 * screenScale, 360 * screenScale, monRect.w, monRect.h);
   mon.mesh.position.set((monRect.x0 + monRect.x1) / 2, monRect.y0 + monRect.h / 2, monRect.z);
   root.add(mon.mesh);
@@ -471,7 +557,7 @@ export function buildDesk(
   // is see-through, so the monitor and the clock would flash the page's light background
   let frames = 0,
     lastDraw = -Infinity,
-    lastClipTime = -1,
+    lastScreen = -Infinity,
     screen = null;
   // a blink every 3-7 s, the eyes shut for about 135 ms, now and then twice in a row
   const BLINK = 135;
@@ -499,7 +585,23 @@ export function buildDesk(
       mon.mesh.material.needsUpdate = true;
       old.dispose();
     }
-    if (!reduced) {
+    if (!reduced && screen) {
+      const t = performance.now();
+      for (const f of forearms) {
+        const dt = t - f.hit,
+          tap = dt < TAP ? Math.sin((Math.PI * dt) / TAP) : 0,
+          // a hand stays over its last key a little while, then goes home
+          [dx, dz] = dt < 700 ? f.aim : [0, 0],
+          toPad = f.sx > 0 && t < padUntil;
+        // most of a reach is a turn at the elbow, and the rest is the whole forearm sliding over
+        const turn = toPad ? -0.22 : -Math.asin(clamp((dx * 0.65) / f.len, -0.7, 0.7)),
+          slide = toPad ? [0, 0] : [dx * 0.35, dz];
+        f.g.rotation.x += ((toPad ? 0.02 : -tap * 0.06) - f.g.rotation.x) * 0.5;
+        f.g.rotation.y += (turn - f.g.rotation.y) * 0.3;
+        f.g.position.x += (f.x0 + slide[0] - f.g.position.x) * 0.3;
+        f.g.position.z += (f.z0 + slide[1] - f.g.position.z) * 0.3;
+      }
+    } else if (!reduced) {
       // typing in bursts: each hand taps on its own rhythm; every few seconds the right hand reaches for the trackpad
       const burst = Math.sin(now / 1900) > -0.35,
         reach = (now / 1000) % 9 > 7.4;
@@ -509,18 +611,22 @@ export function buildDesk(
         f.g.rotation.x += ((toPad ? 0.02 : -tap * 0.035) - f.g.rotation.x) * 0.35;
         f.g.rotation.y +=
           ((toPad ? -0.22 : Math.sin(now / 700 + f.phase) * 0.025) - f.g.rotation.y) * 0.12;
+        f.g.position.x += (f.x0 - f.g.position.x) * 0.3;
+        f.g.position.z += (f.z0 - f.g.position.z) * 0.3;
       }
+    }
+    if (!reduced) {
       head.position.x = Math.sin(now / 4200) * 0.18;
       blink(now);
     }
-    // the desk's terminals repaint about 15 times a second. A project clip repaints on each new frame of the
-    // video instead, so it plays at its own frame rate, and also on every frame of the fade-in
-    const clip = screen?.video;
-    const fresh = clip
-      ? clip.currentTime !== lastClipTime || now - screen.changedAt < 300
-      : now - lastDraw > 66;
+    // the desk's terminals repaint about 15 times a second, the picker about 30 (its logo turns, its caret
+    // blinks), and every frame while the picker fades in. now is the scene's own motion clock, which stops while
+    // the scene is off screen; the fade runs on the page clock
+    const fresh = screen
+      ? now - lastScreen > 33 || performance.now() - screen.changedAt < 300
+      : now - lastScreen > 66;
     if (fresh) {
-      lastClipTime = clip ? clip.currentTime : -1;
+      lastScreen = now;
       mon.ctx.setTransform(screenScale, 0, 0, screenScale, 0, 0);
       paintTerminals(mon.ctx, reduced ? 6 : now / 1000, screen);
       mon.tex.needsUpdate = true;
@@ -539,10 +645,14 @@ export function buildDesk(
     root,
     update,
     framing,
+    // the screen fades in when the picker comes up; a change to it after that repaints at once, with no fade
     setScreen: (s) => {
-      screen = s && { ...s, changedAt: performance.now() };
-      lastDraw = -Infinity;
+      screen = s && { ...s, changedAt: screen?.changedAt ?? performance.now() };
+      lastScreen = -Infinity;
     },
+    // the monitor's plane, for finding where a pointer lands on the screen
+    screenMesh: mon.mesh,
+    press,
   };
 }
 
