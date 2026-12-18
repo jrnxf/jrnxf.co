@@ -577,7 +577,7 @@ export function DeskScene({ still }: { still?: string }) {
             dangerouslySetInnerHTML={{ __html: MARK }}
           />
         </h1>
-        <Tagline start={ready} />
+        <Tagline />
       </div>
 
       {/* the projects as plain text for screen readers and crawlers, which never open the projects view */}
