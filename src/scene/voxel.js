@@ -550,10 +550,33 @@ export function buildDesk(
   const framing = voxels
     .filter((_, i) => i % 5 === 0)
     .map((vx) => new THREE.Vector3(...toScene(vx)));
+  // how far a point is from the nearest voxel, for planning the camera's trips; anything past 1.6 units
+  // counts as 1.6. The head's sway and the typing hands move less than a voxel, so the still model serves
+  const cellKey = (x, y, z) => `${x},${y},${z}`;
+  const filled = new Set(voxels.map((vx) => cellKey(...toScene(vx).map((n) => Math.round(n / S)))));
+  const clearance = (p) => {
+    const [cx, cy, cz] = [p.x, p.y, p.z].map((n) => Math.round(n / S));
+    let m = 1.6;
+    for (let i = -4; i <= 4; i++)
+      for (let j = -4; j <= 4; j++)
+        for (let k = -4; k <= 4; k++) {
+          if (!filled.has(cellKey(cx + i, cy + j, cz + k))) continue;
+          const d =
+            Math.max(
+              Math.abs(p.x - (cx + i) * S),
+              Math.abs(p.y - (cy + j) * S),
+              Math.abs(p.z - (cz + k) * S),
+            ) -
+            S / 2;
+          m = Math.min(m, d);
+        }
+    return m;
+  };
   return {
     root,
     update,
     framing,
+    clearance,
     // the screen fades in when the picker comes up; a change to it after that repaints at once, with no fade
     setScreen: (s) => {
       // the picker sends a new state at each key: only a swap between the desk and the picker crossfades.

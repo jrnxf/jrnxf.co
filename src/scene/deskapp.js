@@ -5,6 +5,7 @@ import {
   CanvasTexture,
   CatmullRomCurve3,
   Color,
+  CubicBezierCurve3,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -237,7 +238,11 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     h10 = (u) => u ** 3 - 2 * u ** 2 + u,
     h10Slope = (u) => 3 * u ** 2 - 4 * u + 1,
     // a trip's sine ease leaves at once, where the cubic one sits still for its first quarter
-    sine = (u) => 0.5 - Math.cos(Math.PI * u) / 2;
+    sine = (u) => 0.5 - Math.cos(Math.PI * u) / 2,
+    // a dive into the screen closes its distance to the screen by the same share each moment (so a far
+    // start does not sit still and then rush), after a short soft start, and is still moving when it arrives
+    diveW = (u) => (u < 0.2 ? (u * u) / 0.4 : u - 0.1) / 0.9,
+    diveEase = (d0, d1) => (u) => (d0 - d0 * (d1 / d0) ** diveW(u)) / (d0 - d1);
   const progress = (t, now) => (t.t0 == null ? 0 : Math.min(1, (now - t.t0) / t.ms));
   // how fast each part of the pose moves now, per millisecond
   function speedNow() {
@@ -272,26 +277,72 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       ly + r * Math.cos(ph),
       lz + r * Math.sin(ph) * Math.cos(th),
     );
-  // A trip flies the camera along a curve through world-space waypoints (a pose's `via`), so it can go
-  // around the sitter rather than through him. The way back retraces the last trip's waypoints.
-  let lastVia = null;
+  // A trip flies the camera along a curve to a pose that sits close in by the sitter (one with an `arrive`
+  // handle), so it goes around him rather than through him. The curve starts from wherever the camera is:
+  // it carries straight on toward the pose, then curls in from the handle's side, mirrored to the side of
+  // him the camera starts on. So the path follows from where the camera is, not a fixed route. It must keep
+  // 1.2 units off every voxel until the last stretch into the pose, which sits in a tight pocket; a tighter
+  // curl is tried next, then the pose's `via` waypoints. The way back retraces the same kind of curve.
+  let lastTrip = null;
   const TRIP_MS = 1600;
+  // the curve from a far point to a pose's camera spot (near), or null when no clear one is found
+  function planTrip(far, near, { arrive, via }) {
+    const side = far.x >= near.x ? 1 : -1;
+    const clear = (c) => {
+      for (let i = 0; i <= 60; i++) {
+        const q = c.getPointAt(i / 60);
+        if (q.distanceTo(near) > 1.6 && desk.clearance(q) < 1.2) return false;
+      }
+      return true;
+    };
+    for (const k of [1, 0.75, 0.5]) {
+      const handle = new THREE.Vector3(arrive[0] * side, arrive[1], arrive[2])
+        .multiplyScalar(k)
+        .add(near);
+      const c = new CubicBezierCurve3(far, far.clone().lerp(near, 0.4), handle, near);
+      if (clear(c)) return c;
+    }
+    // a Catmull-Rom curve through the waypoints, sampled by arc length so the speed follows the ease
+    if (via?.length) {
+      const pts = [far, ...via.map((w) => new THREE.Vector3(...w)), near];
+      return new CatmullRomCurve3(pts, false, "centripetal");
+    }
+    return null;
+  }
   // fly from wherever the camera is now, so a second move during the first one carries on without a jump
   function flyTo(view) {
     // the camera is in that view or on its way there already: a new move would cut the opening move short
     if (PRESETS[view] === preset) return;
     const p = typeof view === "string" ? PRESETS[view] : view;
-    const via = p?.via ?? (lastVia && [...lastVia].reverse());
-    lastVia = p?.via ?? null;
+    const out = p?.arrive ? p : null,
+      back = out ? null : lastTrip;
+    lastTrip = out;
     if (reduced || !desk) return setView(view);
     startTween(poseSeen(), view, FLY_MS, speedNow());
     // a short hop (another framing of the monitor) eases straight there
     const from = camAt(tween.a),
       to = camAt(tween.b);
-    if (!via?.length || from.distanceTo(to) <= 8) return;
-    // a Catmull-Rom curve, sampled by arc length so the speed follows the ease, not the waypoint spacing
-    const pts = [from, ...via.map((w) => new THREE.Vector3(...w)), to];
-    tween.curve = new CatmullRomCurve3(pts, false, "centripetal");
+    if (!(out || back) || from.distanceTo(to) <= 8) return;
+    // the way back is the way out, flown backward
+    const trip = out ? planTrip(from, to, out) : planTrip(to, from, back);
+    if (!trip) return;
+    tween.curve = out ? trip : { getPointAt: (u) => trip.getPointAt(1 - u) };
+    const end = trip.points ? trip.points.at(out ? -1 : 0) : out ? trip.v3 : trip.v0;
+    tween.moveEnd = (p) => {
+      end.copy(p);
+      trip.updateArcLengths();
+    };
+    const dv = out ?? back;
+    if (dv.dive) {
+      const at = new THREE.Vector3(...dv.look),
+        near = out ? to : from,
+        far = out ? from : to;
+      const e = diveEase(far.distanceTo(at), near.distanceTo(at));
+      tween.ease = out ? e : (u) => 1 - e(1 - u);
+      // the lens widens in step with the distance closing, so the screen only ever grows on the way in (a
+      // plain mix widened the lens before the camera had come much closer: it looked like a zoom out)
+      tween.lensAt = out ? diveW : (u) => 1 - diveW(1 - u);
+    }
     tween.ms = TRIP_MS;
     tween.m0.fill(0);
   }
@@ -308,9 +359,14 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     tween.t0 ??= now;
     const { a, b, m0, curve } = tween,
       u = progress(tween, now),
-      e = curve ? sine(u) : inOut(u),
+      e = tween.ease ? tween.ease(u) : curve ? sine(u) : inOut(u),
       h = h10(u);
     const q = a.map((x, i) => x + (b[i] - x) * e + m0[i] * h);
+    if (tween.lensAt) {
+      const t0 = Math.tan((a[9] * Math.PI) / 360),
+        t1 = Math.tan((b[9] * Math.PI) / 360);
+      q[9] = (Math.atan(t0 * (t1 / t0) ** tween.lensAt(u)) * 360) / Math.PI;
+    }
     // on a trip the camera rides the curve: th, ph and r follow from where it is and where it looks
     if (curve) {
       const d = curve.getPointAt(e).sub(new THREE.Vector3(q[3], q[4], q[5])),
@@ -385,8 +441,7 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       const b = poseNow();
       b[0] = trip.a[0] + Math.atan2(Math.sin(b[0] - trip.a[0]), Math.cos(b[0] - trip.a[0]));
       trip.b = b;
-      trip.curve.points[trip.curve.points.length - 1] = camAt(b);
-      trip.curve.updateArcLengths();
+      trip.moveEnd(camAt(b));
       draw();
       return;
     }

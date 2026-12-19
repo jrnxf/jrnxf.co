@@ -8,9 +8,7 @@ import { filter, type Match } from "@/lib/fuzzy";
 import { Tagline } from "@/components/tagline";
 import {
   ABOUT_LINKS,
-  GithubIcon,
   PROJECTS,
-  StarIcon,
   ago,
   pill,
   useRepos,
@@ -20,60 +18,70 @@ import {
 
 const MARK = markSVG();
 
-// below this width a landscape screen (a tablet, a small laptop) also shows the project under the cursor in a
-// card, since the monitor's type gets too small to read
-const LIST_MIN_W = 1200;
-// The camera for the projects view. On a wide window it looks straight at the monitor from just in front of his
-// head, level, with a wide lens: the monitor, the tree, the clock and the desk's corner show. On a phone, or
-// below LIST_MIN_W, it looks over his right shoulder instead and backs off until a w-unit wide span (the
-// monitor is 20) fits across the screen and h units fit down it, and `lift` of the visible height moves the
-// monitor up, clear of the card.
-function monitorPose(aspect: number, card: boolean) {
-  if (!card) {
-    // a w by h span around the screen's middle fits at a FOV-degree lens; the screen is 20 by 12 units, its
-    // middle at (31, 23), and the camera's eye height is y
-    const [FOV, w, h, y] = [80, 34, 21, 21];
-    // the camera must stay in the pocket of air under his chin, in front of his chest (its z at most 18.3,
-    // so r at most 12.5), so a narrow window widens the lens rather than backing off into him
-    // the scene refits it at each resize
+// The camera for the projects view. On a landscape window it looks straight at the monitor from just in front
+// of his head, level, with a wide lens: the monitor, the tree, the clock and the desk's corner show. On a
+// portrait one (a phone) it dives: it flies past his ear and on into the screen, and the picker then fills the
+// page at the phone's own resolution (DivePicker), since the monitor's type is too small to read there.
+function monitorPose(aspect: number, dive: boolean) {
+  if (dive) {
+    // the camera ends square on to the screen (18.2 by 10.7 units, its middle at (31.1, 23.05) on the plane
+    // z = 5.71), 5 units off it, with a lens that fills the window with the screen
+    const r = 5;
     const refit = (aspect: number) => {
-      const need = (t: number) => Math.max(w / (2 * t * aspect), h / (2 * t));
-      const r = Math.min(need(Math.tan((FOV / 2) * (Math.PI / 180))), 12.5);
-      const fov = Math.max(
-        FOV,
-        (2 * Math.atan(Math.max(w / (2 * r * aspect), h / (2 * r))) * 180) / Math.PI,
-      );
-      return { r, fov };
+      const half = Math.min(10.7 / 2, 18.2 / (2 * aspect)) * 0.96;
+      return { r, fov: (2 * Math.atan(half / r) * 180) / Math.PI };
     };
     return {
       th: 0,
       ph: Math.PI / 2,
       ...refit(aspect),
       refit,
-      look: [31, y, 5.8] as [number, number, number],
-      // around his right side and in front of his face, never through him: each point clears every voxel
-      // by at least 1.2 units, checked against the model
+      look: [31.1, 23.05, 5.71] as [number, number, number],
+      // past his ear and on, straight into the screen
+      arrive: [4, 0, 8] as [number, number, number],
       via: [
-        [48, 28, 30],
-        [40, 22, 13],
-        [33, 21.5, 14],
+        [38, 22.5, 18.5],
+        [34, 23, 13],
       ] as [number, number, number][],
+      dive: true,
     };
   }
-  const [w, h, lift, th, x, ph] =
-    aspect >= 1.1 ? [32, 27, 0.17, 0.6, 35, 1.4] : [26, 15, 0.08, 0.75, 33.5, 1.4];
-  const t = Math.tan((16 * Math.PI) / 180);
-  const r = Math.max(w / (2 * t * aspect), h / (2 * t));
-  const visible = 2 * r * t;
-  return { th, ph, r, look: [x, 21.5 - visible * lift, 5.8] as [number, number, number] };
+  // a w by h span around the screen's middle fits at a FOV-degree lens; the screen is 20 by 12 units, its
+  // middle at (31, 23), and the camera's eye height is y
+  const [FOV, w, h, y] = [80, 34, 21, 21];
+  // the camera must stay in the pocket of air under his chin, in front of his chest (its z at most 18.3,
+  // so r at most 12.5), so a narrow window widens the lens rather than backing off into him
+  // the scene refits it at each resize
+  const refit = (aspect: number) => {
+    const need = (t: number) => Math.max(w / (2 * t * aspect), h / (2 * t));
+    const r = Math.min(need(Math.tan((FOV / 2) * (Math.PI / 180))), 12.5);
+    const fov = Math.max(
+      FOV,
+      (2 * Math.atan(Math.max(w / (2 * r * aspect), h / (2 * r))) * 180) / Math.PI,
+    );
+    return { r, fov };
+  };
+  return {
+    th: 0,
+    ph: Math.PI / 2,
+    ...refit(aspect),
+    refit,
+    look: [31, y, 5.8] as [number, number, number],
+    // the camera curls in past his ear from just in front of it: the curve's last handle, for a camera on his
+    // right (mirrored on his left). From the opening view the camera then flies straight on along the line
+    // it looks down and turns no wider than it starts
+    arrive: [5, 0, -11] as [number, number, number],
+    // for a start where no curve clears him: around his right side and in front of his face, checked
+    // against the model
+    via: [
+      [38, 22.5, 18.5],
+      [34, 21.3, 15.5],
+    ] as [number, number, number][],
+  };
 }
 const WHEEL_STEP = 50; // wheel delta that moves the cursor one row
 const WHEEL_PAUSE = 120; // ms before the wheel can move it again
 
-const serif = "font-['Fraunces',serif] font-light";
-// a quiet link: muted ink that darkens on hover, with the page's focus ring
-const quiet =
-  "text-[rgba(42,38,34,0.6)] transition-colors hover:text-[#2a2622] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fb9890]";
 const muted = "text-[rgba(42,38,34,0.55)]";
 
 const github = (p: Project) => `https://github.com/${p.repo}`;
@@ -185,18 +193,6 @@ function onPickerKey(e: KeyboardEvent, p: Picker, close: () => void) {
   return true;
 }
 
-// the card has no prompt: the arrows step through the projects and esc leaves
-function onCardKey(e: KeyboardEvent, p: Picker, close: () => void) {
-  if (e.metaKey || e.ctrlKey || e.altKey) return false;
-  const step = (
-    { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>
-  )[e.key];
-  if (step) p.move(step);
-  else if (e.key === "Escape") close();
-  else return false;
-  return true;
-}
-
 function pickerView(
   p: Picker,
   repos: Record<string, RepoFacts>,
@@ -256,127 +252,6 @@ function SpokenPicker({ p }: { p: Picker }) {
   );
 }
 
-// portrait screens and smaller landscape ones: the project under the cursor in a bottom card, stepped with the
-// arrows, the dots or a swipe
-function CarouselCard({
-  p,
-  repos,
-  close,
-}: {
-  p: Picker;
-  repos: Record<string, RepoFacts>;
-  close: () => void;
-}) {
-  const start = useRef<number | null>(null);
-  const cur = p.results[p.cursor]?.item;
-  const last = p.results.length - 1;
-  const arrow = cn(
-    quiet,
-    "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-mono text-lg disabled:opacity-25",
-  );
-  return (
-    <nav
-      aria-label="Projects"
-      onPointerDown={(e) => (start.current = e.clientX)}
-      onPointerUp={(e) => {
-        const dx = start.current === null ? 0 : e.clientX - start.current;
-        start.current = null;
-        if (Math.abs(dx) > 40) p.select(p.cursor - Math.sign(dx));
-      }}
-      className="absolute inset-x-0 bottom-0 z-[4] mx-auto flex w-full max-w-[560px] touch-pan-y flex-col gap-2 rounded-t-2xl bg-[rgba(235,230,222,0.94)] px-[max(16px,env(safe-area-inset-left))] pb-[max(14px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-12px_30px_-18px_rgba(42,38,34,0.35)] backdrop-blur-sm"
-    >
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-label="Previous project"
-          className={arrow}
-          disabled={p.cursor <= 0}
-          onClick={() => p.select(p.cursor - 1)}
-        >
-          ‹
-        </button>
-        <div className="flex flex-1 items-center justify-center gap-3 font-mono text-[13px]">
-          {cur ? (
-            <>
-              <span className={muted}>{String(p.cursor + 1).padStart(2, "0")}</span>
-              <span>{cur.name}</span>
-              <span className="flex items-center gap-1 tabular-nums text-[rgba(42,38,34,0.6)]">
-                <StarIcon />
-                {repos[cur.name].stars}
-              </span>
-            </>
-          ) : (
-            <span className={muted}>no match</span>
-          )}
-        </div>
-        <button
-          type="button"
-          aria-label="Next project"
-          className={arrow}
-          disabled={p.cursor >= last}
-          onClick={() => p.select(p.cursor + 1)}
-        >
-          ›
-        </button>
-      </div>
-      <p
-        className={cn(
-          serif,
-          "min-h-[3lh] text-center text-[17px] leading-snug text-[rgba(42,38,34,0.88)]",
-        )}
-      >
-        {cur ? cur.blurb : `Nothing matches "${p.query}". Press esc to clear it.`}
-      </p>
-      <div className="flex min-h-11 items-center justify-center gap-1 font-mono text-xs">
-        {cur && (
-          <a
-            href={github(cur)}
-            target="_blank"
-            rel="noopener"
-            aria-label={`${cur.name} on GitHub`}
-            className={cn(quiet, "inline-flex h-11 w-11 items-center justify-center rounded-full")}
-          >
-            <GithubIcon />
-          </a>
-        )}
-        {cur?.demo && (
-          <a
-            href={cur.demo}
-            target="_blank"
-            rel="noopener"
-            className={cn(quiet, "inline-flex h-11 items-center rounded-full px-2.5")}
-          >
-            {cur.demoLabel ?? "demo"} ↗
-          </a>
-        )}
-      </div>
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={close}
-          className={cn(pill, "min-h-11 border-[rgba(42,38,34,0.18)] px-4")}
-        >
-          back to the desk
-        </button>
-        <div className="flex gap-1.5" aria-hidden="true">
-          {p.results.map((m, i) => (
-            <button
-              key={m.item.name}
-              type="button"
-              tabIndex={-1}
-              onClick={() => p.select(i)}
-              className={cn(
-                "h-2 w-2 rounded-full",
-                i === p.cursor ? "bg-[#2a2622]" : "bg-[rgba(42,38,34,0.22)]",
-              )}
-            />
-          ))}
-        </div>
-      </div>
-    </nav>
-  );
-}
-
 // The homepage hero: me at my desk in a soft white void, terminals on the screen; "projects" leans in on the
 // monitor, which turns into a project picker. The scene is drawn by three.js, which only loads in the browser,
 // so the build renders the words around it into the page.
@@ -426,40 +301,51 @@ export function DeskScene({ still }: { still?: string }) {
     };
   }, []);
 
-  // portrait or landscape, so the camera refits when a phone turns, and whether the card shows under the monitor
-  const [shape, setShape] = useState("");
-  const [card, setCard] = useState(false);
+  // portrait or landscape: a portrait window (a phone) dives into the monitor
+  const [dive, setDive] = useState(false);
   useEffect(() => {
-    const onResize = () => {
-      const wide = innerWidth / innerHeight >= 1.1;
-      setShape(wide ? "wide" : "tall");
-      setCard(!wide || innerWidth < LIST_MIN_W);
-    };
+    const onResize = () => setDive(innerWidth / innerHeight < 1.1);
     onResize();
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
   }, []);
-  const close = () => setOpen(false);
-  // the card shows no prompt, so a query typed on the monitor goes when the card takes over
+  // after a dive the screen goes dark as the camera reaches it, then the picker comes up; on the way out both
+  // fade as the camera starts back
+  const [phase, setPhase] = useState<"off" | "dark" | "in">("off");
+  const close = () => {
+    setPhase("off");
+    setOpen(false);
+  };
   useEffect(() => {
-    if (card) picker.setQuery("");
-  }, [card]);
+    if (!open || !dive || !ready) return void setPhase("off");
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return void setPhase("in");
+    const t1 = window.setTimeout(() => setPhase("dark"), 1150),
+      t2 = window.setTimeout(() => setPhase("in"), 1550);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [open, dive, ready]);
 
   // the camera leans in on the monitor while the picker is up, and the scene stops taking drags and zoom
   useEffect(() => {
     const desk = deskRef.current;
     if (!desk) return;
     if (!open) desk.flyTo();
-    else desk.flyTo(monitorPose(innerWidth / innerHeight, card));
+    else desk.flyTo(monitorPose(innerWidth / innerHeight, dive));
     desk.setLocked(open);
-  }, [open, ready, shape, card]);
+  }, [open, ready, dive]);
 
   // the monitor shows the picker's state as it changes
   useEffect(() => {
-    deskRef.current?.setScreen(
-      open ? { view: pickerView(picker, repos, hover, Date.now()) } : null,
-    );
+    if (open) deskRef.current?.setScreen({ view: pickerView(picker, repos, hover, Date.now()) });
+    // out of a dive the screen keeps the picker while the camera pulls back out of it
+    else if (dive) {
+      const t = window.setTimeout(() => deskRef.current?.setScreen(null), 1100);
+      return () => clearTimeout(t);
+    } else deskRef.current?.setScreen(null);
   }, [
+    dive,
     ready,
     open,
     picker.query,
@@ -485,23 +371,36 @@ export function DeskScene({ still }: { still?: string }) {
       // a focused button or link keeps its own enter and space
       if ((e.key === "Enter" || e.key === " ") && t instanceof Element && t.closest("a,button"))
         return;
-      if (!(card ? onCardKey : onPickerKey)(e, picker, close)) return;
+      if (dive) {
+        if (e.metaKey || e.altKey || e.ctrlKey) return;
+        const f = {
+          ArrowUp: () => picker.move(-1),
+          ArrowDown: () => picker.move(1),
+          Enter: () => picker.accept(),
+          Escape: close,
+        }[e.key];
+        if (!f) return;
+        f();
+      } else if (!onPickerKey(e, picker, close)) return;
       e.preventDefault();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   });
+  useEffect(() => {
+    if (open && dive) picker.setQuery("");
+  }, [dive]);
   const wheel = useRef({ acc: 0, until: 0 });
   useEffect(() => {
-    if (!open) return;
+    if (!open || dive) return;
     const onWheel = (e: WheelEvent) => {
       const w = wheel.current,
         now = performance.now();
       if (now < w.until) return;
       w.acc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       if (Math.abs(w.acc) < WHEEL_STEP) return;
-      // the monitor's list grows upward, so the wheel pulls it the way a scroll would; the card steps on
-      picker.move(Math.sign(w.acc) * (card ? 1 : -1));
+      // the monitor's list grows upward, so the wheel pulls it the way a scroll would
+      picker.move(-Math.sign(w.acc));
       w.acc = 0;
       w.until = now + WHEEL_PAUSE;
     };
@@ -509,10 +408,10 @@ export function DeskScene({ still }: { still?: string }) {
     return () => removeEventListener("wheel", onWheel);
   });
 
-  // a click on a row picks it, a double click opens it, a click on a link follows it. The card view has its
-  // own arrows and links, so there the monitor takes no clicks
+  // a click on a row picks it, a double click opens it, a click on a link follows it. After a dive the page's
+  // own picker takes the taps, so there the monitor takes no clicks
   const hitAt = (e: MouseEvent): ScreenHit | null =>
-    open && !card ? (deskRef.current?.screenHit(e.clientX, e.clientY) ?? null) : null;
+    open && !dive ? (deskRef.current?.screenHit(e.clientX, e.clientY) ?? null) : null;
   const onStageClick = (e: MouseEvent) => {
     const hit = hitAt(e);
     if (hit?.kind === "row") {
@@ -592,6 +491,14 @@ export function DeskScene({ still }: { still?: string }) {
           </ul>
         </nav>
       )}
+      {/* a page-coloured fade behind the hint and the buttons, so the desk does not run under them */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-x-0 bottom-0 z-[2] h-36 bg-gradient-to-t from-[#ebe6de] from-35% to-transparent transition-opacity",
+          open && "opacity-0",
+        )}
+      />
       {/* the hint and the buttons fade out with the words above as the projects view opens, and stay in the
           page (inert) so they can fade back in */}
       <div
@@ -634,23 +541,243 @@ export function DeskScene({ still }: { still?: string }) {
       </div>
 
       {open && <SpokenPicker p={picker} />}
-      {open &&
-        (card ? (
-          <CarouselCard p={picker} repos={repos} close={close} />
-        ) : (
-          <div className="absolute left-[max(16px,env(safe-area-inset-left))] top-[max(16px,env(safe-area-inset-top))] z-[3] flex items-center gap-4 whitespace-nowrap">
+      {dive && (
+        <DivePicker
+          view={pickerView(picker, repos, null, Date.now())}
+          p={picker}
+          phase={phase}
+          close={close}
+        />
+      )}
+      {open && !dive && (
+        <div className="absolute left-[max(16px,env(safe-area-inset-left))] top-[max(16px,env(safe-area-inset-top))] z-[3] flex items-center gap-4 whitespace-nowrap">
+          <button
+            type="button"
+            onClick={close}
+            className={cn(pill, "border-[rgba(42,38,34,0.3)] px-3")}
+          >
+            ← back to the desk
+          </button>
+          <span aria-hidden="true" className={cn("font-mono text-xs", muted)}>
+            type to filter · enter or double-click opens
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// the picker as the phone's own screen, after the camera goes into the monitor: the same terminal, in the
+// page's own type at the phone's resolution, laid out tall. Taps only, no keyboard
+const TC = {
+  bg: "#141414",
+  fg: "#e4e4e4eb",
+  faint: "#e4e4e442",
+  comment: "#e4e4e45e",
+  rule: "#e4e4e422",
+  red: "#fc6b83",
+  yellow: "#f1b467",
+  blue: "#87a6c4",
+  keyword: "#82d2ce",
+  string: "#e394dc",
+  func: "#efb080",
+};
+function DiveLogo({ name, size }: { name: string; size: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    let raf = 0,
+      paint:
+        | ((
+            ctx: CanvasRenderingContext2D,
+            n: string,
+            x: number,
+            y: number,
+            s: number,
+            th: number,
+          ) => void)
+        | null = null;
+    const dpr = devicePixelRatio || 1;
+    c.width = c.height = Math.round(size * dpr);
+    c.style.width = c.style.height = `${size}px`;
+    const ctx = c.getContext("2d");
+    const t0 = performance.now();
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      if (!ctx || !paint) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+      paint(ctx, name, 0, 0, size, 0.45 + 0.6 * Math.sin(((now - t0) / 1000) * 0.9));
+    };
+    void import("@/scene/logos.js").then((m) => {
+      paint = m.paintLogo;
+    });
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [name, size]);
+  return <canvas ref={ref} aria-hidden="true" className="shrink-0" />;
+}
+function DivePicker({
+  view,
+  p,
+  phase,
+  close,
+}: {
+  view: PickerView;
+  p: Picker;
+  phase: "off" | "dark" | "in";
+  close: () => void;
+}) {
+  const pr = view.project;
+  const shown = phase === "in";
+  const [live, setLive] = useState(false);
+  if (phase !== "off" && !live) setLive(true);
+  return (
+    <div
+      inert={!shown}
+      onTransitionEnd={(e) => {
+        if (e.target === e.currentTarget && phase === "off") setLive(false);
+      }}
+      style={{
+        background: TC.bg,
+        opacity: phase === "off" ? 0 : 1,
+        transition:
+          phase === "off"
+            ? "opacity 280ms cubic-bezier(0.3, 0, 0.6, 1)"
+            : "opacity 400ms cubic-bezier(0.5, 0, 0.9, 0.6)",
+      }}
+      className={cn("fixed inset-0 z-[6]", phase === "off" && "pointer-events-none")}
+    >
+      {live && (
+        <div
+          style={{
+            color: TC.fg,
+            opacity: shown ? 1 : 0,
+            transition: shown ? "opacity 260ms ease-out" : "opacity 120ms ease-in",
+          }}
+          className="flex h-full flex-col font-mono"
+        >
+          <div
+            className="flex items-center gap-3 border-b px-3 pt-[env(safe-area-inset-top)]"
+            style={{ borderColor: "#e4e4e413" }}
+          >
             <button
               type="button"
               onClick={close}
-              className={cn(pill, "border-[rgba(42,38,34,0.3)] px-3")}
+              className="flex min-h-11 items-center gap-2 pr-2 text-[13px]"
+              style={{ color: TC.comment }}
             >
-              ← back to the desk
+              ← desk
             </button>
-            <span aria-hidden="true" className={cn("font-mono text-xs", muted)}>
-              type to filter · enter or double-click opens
+            <span className="flex-1 truncate text-center text-[12px]" style={{ color: TC.comment }}>
+              jrnxf — fzf — ~/projects
+            </span>
+            <span className="flex gap-[6px] pr-1">
+              {[0, 1, 2].map((k) => (
+                <span key={k} className="size-[9px] rounded-full bg-[#3a3a3a]" />
+              ))}
             </span>
           </div>
-        ))}
-    </section>
+          <div className="relative min-h-0 flex-1">
+            <div className="h-full overflow-y-auto px-5 pb-8 pt-5">
+              <div className="text-[12px]" style={{ color: TC.comment }}>
+                {pr ? `${pr.name}/` : ""}README.md
+              </div>
+              {pr && (
+                <>
+                  <div className="mt-3 flex items-center gap-4">
+                    <DiveLogo key={pr.name} name={pr.name} size={64} />
+                    <div className="min-w-0">
+                      <div className="text-[24px] font-semibold leading-tight">{pr.name}</div>
+                      <div className="mt-1 text-[14px]">
+                        <span style={{ color: TC.keyword }}>{pr.lang}</span>
+                        <span style={{ color: TC.comment }}> · </span>
+                        <span style={{ color: TC.yellow }}>★ {pr.stars}</span>
+                      </div>
+                      <div className="text-[13px]" style={{ color: TC.comment }}>
+                        pushed {pr.pushed}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="mt-4 text-[15px] leading-6">{pr.blurb}</p>
+                  {pr.install && (
+                    <>
+                      <div className="mt-5 text-[14px] font-semibold" style={{ color: TC.func }}>
+                        ## Install
+                      </div>
+                      <div className="mt-1 break-all text-[14px] leading-6">
+                        <span style={{ color: TC.faint }}>$ </span>
+                        <span style={{ color: TC.string }}>{pr.install}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="mt-5 text-[14px] font-semibold" style={{ color: TC.func }}>
+                    ## Links
+                  </div>
+                  <ul>
+                    {pr.links.map((href) => (
+                      <li key={href}>
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener"
+                          className="flex min-h-11 items-center text-[15px] underline decoration-[#87a6c455] underline-offset-4"
+                          style={{ color: TC.blue }}
+                        >
+                          {href.replace("https://", "")} ↗
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#141414] to-transparent" />
+          </div>
+          <div
+            className="border-t pb-[max(8px,env(safe-area-inset-bottom))]"
+            style={{ borderColor: TC.rule }}
+          >
+            <div className="flex items-center gap-3 px-5 pb-1 pt-3 text-[13px]">
+              <span style={{ color: TC.yellow }}>
+                {view.rows.length}/{view.total}
+              </span>
+              <span className="h-px flex-1" style={{ background: TC.rule }} />
+              <span style={{ color: TC.faint }}>tap a project</span>
+            </div>
+            <ul>
+              {view.rows.map((r, i) => {
+                const on = i === view.cursor;
+                return (
+                  <li key={r.name}>
+                    <button
+                      type="button"
+                      onClick={() => p.select(i)}
+                      className="relative flex min-h-11 w-full items-center gap-3 px-5 text-left text-[15px]"
+                      style={{ background: on ? "#2a2a2a" : "transparent" }}
+                    >
+                      {on && (
+                        <span
+                          className="absolute inset-y-0 left-0 w-[3px]"
+                          style={{ background: TC.red }}
+                        />
+                      )}
+                      <span style={{ color: on ? "#ffffff" : TC.fg }}>{r.name}</span>
+                      <span className="text-[13px]" style={{ color: TC.faint }}>
+                        {r.lang}
+                      </span>
+                      <span className="ml-auto text-[13px]" style={{ color: TC.faint }}>
+                        ★ {r.stars}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
