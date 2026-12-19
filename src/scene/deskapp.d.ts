@@ -42,7 +42,14 @@ export interface DeskHandle {
     look: [number, number, number];
     /** the lens's vertical field of view in degrees; 32 when not given */
     fov?: number;
-    /** world-space waypoints the camera flies through on its way; the next view flies back through them */
+    /** for a pose close in by the sitter: the last handle of the curve the camera flies in on, as an offset
+     * from where the pose puts the camera, for a camera on his right (mirrored on his left). The next view
+     * flies back the same way */
+    arrive?: [number, number, number];
+    /** the trip flies on into the screen around `look`, still moving as it arrives, and the lens widens only as
+     * fast as the camera closes in, so the screen only ever grows */
+    dive?: boolean;
+    /** world-space waypoints to fly through instead, when no curve from `arrive` clears every voxel */
     via?: [number, number, number][];
     /** the distance and lens for a window of this aspect, applied again at each resize */
     refit?: (aspect: number) => { r: number; fov: number };
