@@ -371,15 +371,28 @@ export function DeskScene({ still }: { still?: string }) {
       // a focused button or link keeps its own enter and space
       if ((e.key === "Enter" || e.key === " ") && t instanceof Element && t.closest("a,button"))
         return;
-      if (!onPickerKey(e, picker, close)) return;
+      if (dive) {
+        if (e.metaKey || e.altKey || e.ctrlKey) return;
+        const f = {
+          ArrowUp: () => picker.move(-1),
+          ArrowDown: () => picker.move(1),
+          Enter: () => picker.accept(),
+          Escape: close,
+        }[e.key];
+        if (!f) return;
+        f();
+      } else if (!onPickerKey(e, picker, close)) return;
       e.preventDefault();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   });
+  useEffect(() => {
+    if (open && dive) picker.setQuery("");
+  }, [dive]);
   const wheel = useRef({ acc: 0, until: 0 });
   useEffect(() => {
-    if (!open) return;
+    if (!open || dive) return;
     const onWheel = (e: WheelEvent) => {
       const w = wheel.current,
         now = performance.now();
@@ -618,9 +631,14 @@ function DivePicker({
 }) {
   const pr = view.project;
   const shown = phase === "in";
+  const [live, setLive] = useState(false);
+  if (phase !== "off" && !live) setLive(true);
   return (
     <div
       inert={!shown}
+      onTransitionEnd={(e) => {
+        if (e.target === e.currentTarget && phase === "off") setLive(false);
+      }}
       style={{
         background: TC.bg,
         opacity: phase === "off" ? 0 : 1,
@@ -631,133 +649,135 @@ function DivePicker({
       }}
       className={cn("fixed inset-0 z-[6]", phase === "off" && "pointer-events-none")}
     >
-      <div
-        style={{
-          color: TC.fg,
-          opacity: shown ? 1 : 0,
-          transition: shown ? "opacity 260ms ease-out" : "opacity 120ms ease-in",
-        }}
-        className="flex h-full flex-col font-mono"
-      >
+      {live && (
         <div
-          className="flex items-center gap-3 border-b px-3 pt-[env(safe-area-inset-top)]"
-          style={{ borderColor: "#e4e4e413" }}
+          style={{
+            color: TC.fg,
+            opacity: shown ? 1 : 0,
+            transition: shown ? "opacity 260ms ease-out" : "opacity 120ms ease-in",
+          }}
+          className="flex h-full flex-col font-mono"
         >
-          <button
-            type="button"
-            onClick={close}
-            className="flex min-h-11 items-center gap-2 pr-2 text-[13px]"
-            style={{ color: TC.comment }}
+          <div
+            className="flex items-center gap-3 border-b px-3 pt-[env(safe-area-inset-top)]"
+            style={{ borderColor: "#e4e4e413" }}
           >
-            ← desk
-          </button>
-          <span className="flex-1 truncate text-center text-[12px]" style={{ color: TC.comment }}>
-            jrnxf — fzf — ~/projects
-          </span>
-          <span className="flex gap-[6px] pr-1">
-            {[0, 1, 2].map((k) => (
-              <span key={k} className="size-[9px] rounded-full bg-[#3a3a3a]" />
-            ))}
-          </span>
-        </div>
-        <div className="relative min-h-0 flex-1">
-          <div className="h-full overflow-y-auto px-5 pb-8 pt-5">
-            <div className="text-[12px]" style={{ color: TC.comment }}>
-              {pr ? `${pr.name}/` : ""}README.md
-            </div>
-            {pr && (
-              <>
-                <div className="mt-3 flex items-center gap-4">
-                  <DiveLogo key={pr.name} name={pr.name} size={64} />
-                  <div className="min-w-0">
-                    <div className="text-[24px] font-semibold leading-tight">{pr.name}</div>
-                    <div className="mt-1 text-[14px]">
-                      <span style={{ color: TC.keyword }}>{pr.lang}</span>
-                      <span style={{ color: TC.comment }}> · </span>
-                      <span style={{ color: TC.yellow }}>★ {pr.stars}</span>
-                    </div>
-                    <div className="text-[13px]" style={{ color: TC.comment }}>
-                      pushed {pr.pushed}
+            <button
+              type="button"
+              onClick={close}
+              className="flex min-h-11 items-center gap-2 pr-2 text-[13px]"
+              style={{ color: TC.comment }}
+            >
+              ← desk
+            </button>
+            <span className="flex-1 truncate text-center text-[12px]" style={{ color: TC.comment }}>
+              jrnxf — fzf — ~/projects
+            </span>
+            <span className="flex gap-[6px] pr-1">
+              {[0, 1, 2].map((k) => (
+                <span key={k} className="size-[9px] rounded-full bg-[#3a3a3a]" />
+              ))}
+            </span>
+          </div>
+          <div className="relative min-h-0 flex-1">
+            <div className="h-full overflow-y-auto px-5 pb-8 pt-5">
+              <div className="text-[12px]" style={{ color: TC.comment }}>
+                {pr ? `${pr.name}/` : ""}README.md
+              </div>
+              {pr && (
+                <>
+                  <div className="mt-3 flex items-center gap-4">
+                    <DiveLogo key={pr.name} name={pr.name} size={64} />
+                    <div className="min-w-0">
+                      <div className="text-[24px] font-semibold leading-tight">{pr.name}</div>
+                      <div className="mt-1 text-[14px]">
+                        <span style={{ color: TC.keyword }}>{pr.lang}</span>
+                        <span style={{ color: TC.comment }}> · </span>
+                        <span style={{ color: TC.yellow }}>★ {pr.stars}</span>
+                      </div>
+                      <div className="text-[13px]" style={{ color: TC.comment }}>
+                        pushed {pr.pushed}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <p className="mt-4 text-[15px] leading-6">{pr.blurb}</p>
-                {pr.install && (
-                  <>
-                    <div className="mt-5 text-[14px] font-semibold" style={{ color: TC.func }}>
-                      ## Install
-                    </div>
-                    <div className="mt-1 break-all text-[14px] leading-6">
-                      <span style={{ color: TC.faint }}>$ </span>
-                      <span style={{ color: TC.string }}>{pr.install}</span>
-                    </div>
-                  </>
-                )}
-                <div className="mt-5 text-[14px] font-semibold" style={{ color: TC.func }}>
-                  ## Links
-                </div>
-                <ul>
-                  {pr.links.map((href) => (
-                    <li key={href}>
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener"
-                        className="flex min-h-11 items-center text-[15px] underline decoration-[#87a6c455] underline-offset-4"
-                        style={{ color: TC.blue }}
-                      >
-                        {href.replace("https://", "")} ↗
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+                  <p className="mt-4 text-[15px] leading-6">{pr.blurb}</p>
+                  {pr.install && (
+                    <>
+                      <div className="mt-5 text-[14px] font-semibold" style={{ color: TC.func }}>
+                        ## Install
+                      </div>
+                      <div className="mt-1 break-all text-[14px] leading-6">
+                        <span style={{ color: TC.faint }}>$ </span>
+                        <span style={{ color: TC.string }}>{pr.install}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="mt-5 text-[14px] font-semibold" style={{ color: TC.func }}>
+                    ## Links
+                  </div>
+                  <ul>
+                    {pr.links.map((href) => (
+                      <li key={href}>
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener"
+                          className="flex min-h-11 items-center text-[15px] underline decoration-[#87a6c455] underline-offset-4"
+                          style={{ color: TC.blue }}
+                        >
+                          {href.replace("https://", "")} ↗
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#141414] to-transparent" />
           </div>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#141414] to-transparent" />
-        </div>
-        <div
-          className="border-t pb-[max(8px,env(safe-area-inset-bottom))]"
-          style={{ borderColor: TC.rule }}
-        >
-          <div className="flex items-center gap-3 px-5 pb-1 pt-3 text-[13px]">
-            <span style={{ color: TC.yellow }}>
-              {view.rows.length}/{view.total}
-            </span>
-            <span className="h-px flex-1" style={{ background: TC.rule }} />
-            <span style={{ color: TC.faint }}>tap a project</span>
+          <div
+            className="border-t pb-[max(8px,env(safe-area-inset-bottom))]"
+            style={{ borderColor: TC.rule }}
+          >
+            <div className="flex items-center gap-3 px-5 pb-1 pt-3 text-[13px]">
+              <span style={{ color: TC.yellow }}>
+                {view.rows.length}/{view.total}
+              </span>
+              <span className="h-px flex-1" style={{ background: TC.rule }} />
+              <span style={{ color: TC.faint }}>tap a project</span>
+            </div>
+            <ul>
+              {view.rows.map((r, i) => {
+                const on = i === view.cursor;
+                return (
+                  <li key={r.name}>
+                    <button
+                      type="button"
+                      onClick={() => p.select(i)}
+                      className="relative flex min-h-11 w-full items-center gap-3 px-5 text-left text-[15px]"
+                      style={{ background: on ? "#2a2a2a" : "transparent" }}
+                    >
+                      {on && (
+                        <span
+                          className="absolute inset-y-0 left-0 w-[3px]"
+                          style={{ background: TC.red }}
+                        />
+                      )}
+                      <span style={{ color: on ? "#ffffff" : TC.fg }}>{r.name}</span>
+                      <span className="text-[13px]" style={{ color: TC.faint }}>
+                        {r.lang}
+                      </span>
+                      <span className="ml-auto text-[13px]" style={{ color: TC.faint }}>
+                        ★ {r.stars}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-          <ul>
-            {view.rows.map((r, i) => {
-              const on = i === view.cursor;
-              return (
-                <li key={r.name}>
-                  <button
-                    type="button"
-                    onClick={() => p.select(i)}
-                    className="relative flex min-h-11 w-full items-center gap-3 px-5 text-left text-[15px]"
-                    style={{ background: on ? "#2a2a2a" : "transparent" }}
-                  >
-                    {on && (
-                      <span
-                        className="absolute inset-y-0 left-0 w-[3px]"
-                        style={{ background: TC.red }}
-                      />
-                    )}
-                    <span style={{ color: on ? "#ffffff" : TC.fg }}>{r.name}</span>
-                    <span className="text-[13px]" style={{ color: TC.faint }}>
-                      {r.lang}
-                    </span>
-                    <span className="ml-auto text-[13px]" style={{ color: TC.faint }}>
-                      ★ {r.stars}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
         </div>
-      </div>
+      )}
     </div>
   );
 }

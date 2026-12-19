@@ -327,6 +327,11 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
     const trip = out ? planTrip(from, to, out) : planTrip(to, from, back);
     if (!trip) return;
     tween.curve = out ? trip : { getPointAt: (u) => trip.getPointAt(1 - u) };
+    const end = trip.points ? trip.points.at(out ? -1 : 0) : out ? trip.v3 : trip.v0;
+    tween.moveEnd = (p) => {
+      end.copy(p);
+      trip.updateArcLengths();
+    };
     const dv = out ?? back;
     if (dv.dive) {
       const at = new THREE.Vector3(...dv.look),
@@ -436,8 +441,7 @@ export function startDesk({ stage, backdrop = "white", onFirstFrame = null }) {
       const b = poseNow();
       b[0] = trip.a[0] + Math.atan2(Math.sin(b[0] - trip.a[0]), Math.cos(b[0] - trip.a[0]));
       trip.b = b;
-      trip.curve.points[trip.curve.points.length - 1] = camAt(b);
-      trip.curve.updateArcLengths();
+      trip.moveEnd(camAt(b));
       draw();
       return;
     }
